@@ -175,10 +175,20 @@ def install(dependencies: RuntimeDependencies | None = None) -> None:
             (manager.config_file, 'config.env.example'),
             (manager.secrets_file, 'secrets.env.example'),
         ):
-            if not destination.exists():
+            if destination.exists():
+                continue
+            try:
                 atomic_write_private(
-                    destination, _asset_text('config', template)
+                    destination,
+                    _asset_text('config', template),
+                    create_only=True,
                 )
+            except FileExistsError:
+                if not destination.exists():
+                    raise RuntimeError(
+                        f'{destination} has an unavailable target. '
+                        'Restore the target and run llm-install again.'
+                    ) from None
         config = manager.load_settings()
         key = config.runpod_ssh_key
         public_key = public_key_path(key)

@@ -16,9 +16,11 @@ are case-insensitive.
 Validation aggregates missing values, invalid types, and range errors without
 printing secret values. It does not check image availability, CUDA
 compatibility, file permissions, or credentials against RunPod. `llm-install`
-creates missing configuration files from the packaged examples with mode 0600
-before validating settings. Edit the reported files and rerun `llm-install` if
-validation fails. Other runtime operations load settings before their lifecycle
+atomically creates missing configuration files from the packaged examples with
+mode 0600 before validating settings. It preserves existing paths, including
+symbolic links. If a link target is unavailable, restore the target and rerun
+`llm-install`. If settings validation fails, edit the reported files and rerun
+`llm-install`. Other runtime operations load settings before their lifecycle
 side effects.
 
 Use configuration files for durable settings. Generated units do not embed

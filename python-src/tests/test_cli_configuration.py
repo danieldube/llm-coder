@@ -16,6 +16,67 @@ from llm_coding.cli import llm_install, llm_up
 class LlmInstallConfigurationTests(unittest.TestCase):
     """Verify fresh installation can be bootstrapped and retried."""
 
+    def test_bootstrap_preserves_dangling_configuration_links(self) -> None:
+        for name in ('config.env', 'secrets.env'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                config_dir = root / 'config' / 'llm-coding'
+                config_dir.mkdir(parents=True)
+                destination = config_dir / name
+                target = root / 'unavailable-mount' / name
+                destination.symlink_to(target)
+                env = {
+                    'XDG_CONFIG_HOME': str(config_dir.parent),
+                    'XDG_STATE_HOME': str(root / 'state'),
+                    'XDG_DATA_HOME': str(root / 'data'),
+                }
+
+                with patch.dict('os.environ', env, clear=True):
+                    result = CliRunner().invoke(llm_install)
+
+                assert result.exit_code == 1
+                assert destination.is_symlink()
+                assert destination.readlink() == target
+                assert not target.exists()
+                assert str(destination) in result.output
+                assert 'unavailable target' in result.output
+                assert 'run llm-install again' in result.output
+
+    def test_bootstrap_preserves_file_created_during_template_read(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config_dir = root / 'config' / 'llm-coding'
+            destination = config_dir / 'config.env'
+            env = {
+                'XDG_CONFIG_HOME': str(config_dir.parent),
+                'XDG_STATE_HOME': str(root / 'state'),
+                'XDG_DATA_HOME': str(root / 'data'),
+            }
+            settings = '# Settings created by another process\n'
+
+            def read_template(package: str, template: str) -> str:
+                if template == 'config.env.example':
+                    with destination.open('x') as stream:
+                        stream.write(settings)
+                return (
+                    files('llm_coding.assets')
+                    .joinpath(package, template)
+                    .read_text(encoding='utf-8')
+                )
+
+            with (
+                patch.dict('os.environ', env, clear=True),
+                patch('llm_coding.runtime._asset_text', read_template),
+            ):
+                result = CliRunner().invoke(llm_install)
+
+            assert result.exit_code == 1
+            assert 'RUNPOD_API_KEY' in result.output
+            assert destination.read_text() == settings
+            assert list(config_dir.glob('.config.env.*.tmp')) == []
+
     def test_bootstrap_then_retry_preserves_config_and_installs(self) -> None:
         with (
             tempfile.TemporaryDirectory() as directory,
