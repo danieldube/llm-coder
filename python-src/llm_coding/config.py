@@ -30,6 +30,7 @@ class Settings:
     runpod_image: str
     runpod_gpu_type: str
     runpod_allowed_cuda_versions: tuple[str, ...] = ()
+    runpod_min_cuda_version: str = ''
     runpod_image_repository: str = ''
     model: str = ''
     runpod_gpu_count: int = 1
@@ -58,6 +59,7 @@ class Settings:
     vllm_max_num_seqs: int = 256
     vllm_reasoning_parser: str = ''
     vllm_tool_call_parser: str = 'qwen3_xml'
+    reasoning_effort: str = ''
     remote_vllm_port: int = 8000
     local_proxy_port: int = 18000
     local_tunnel_port: int = 18001
@@ -129,6 +131,7 @@ def parse_settings(
     source = os.environ if environ is None else environ
     known = set(Settings.__dataclass_fields__)
     env_names = {name.upper() for name in known}
+    env_names.add('RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST')
     raw.update(
         {key: value for key, value in source.items() if key in env_names}
     )
@@ -200,6 +203,7 @@ def parse_settings(
         'RUNPOD_IMAGE',
         'RUNPOD_GPU_TYPE',
         'RUNPOD_ALLOWED_CUDA_VERSIONS',
+        'RUNPOD_MIN_CUDA_VERSION',
         'MODEL_ID',
         'MODEL_REVISION',
         'SERVED_MODEL_NAME',
@@ -213,12 +217,23 @@ def parse_settings(
         'VLLM_LANGUAGE_MODEL_ONLY',
         'VLLM_MAX_NUM_SEQS',
         'VLLM_REASONING_PARSER',
+        'REASONING_EFFORT',
         'VLLM_TOOL_CALL_PARSER',
         'VLLM_VERSION',
         'VLLM_CUDA_VERSION',
     ):
         if raw.get(key, '').strip():
             errors.append(f'{key} is selected internally by MODEL')
+    image_digest = profile.runtime_image_digest if profile else ''
+    if image_digest is None:
+        image_digest = text('RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST')
+        if not re.fullmatch(r'sha256:[a-f0-9]{64}', image_digest):
+            errors.append(
+                'RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST must be the sha256 digest '
+                'of the published Muse Glimmer SSH runtime image'
+            )
+    resources = profile.pod_resources if profile else None
+    min_cuda_version = profile.min_cuda_version if profile else ''
     context = profile.context_size if profile else 65536
     output = profile.max_output_tokens if profile else 16384
     proxy = integer('LOCAL_PROXY_PORT', 18000, 1, 65535)
@@ -240,29 +255,48 @@ def parse_settings(
         runpod_ssh_key=path('RUNPOD_SSH_KEY'),
         runpod_pod_name=text('RUNPOD_POD_NAME'),
         runpod_image=(
-            f'{image_repository}@{profile.runtime_image_digest}'
-            if profile
-            else ''
+            f'{image_repository}@{image_digest}' if image_digest else ''
         ),
         runpod_image_repository=image_repository,
         runpod_gpu_type=profile.runpod_gpu_type if profile else '',
-        runpod_allowed_cuda_versions=('12.9', '13.0') if profile else (),
+        runpod_allowed_cuda_versions=(
+            ('12.9', '13.0') if profile and not min_cuda_version else ()
+        ),
+        runpod_min_cuda_version=min_cuda_version,
         model=profile_name,
         runpod_gpu_count=profile.runpod_gpu_count if profile else 1,
         runpod_cloud_type=cloud,
         runpod_container_registry_auth_id=text(
             'RUNPOD_CONTAINER_REGISTRY_AUTH_ID'
         ),
-        runpod_container_disk_gb=integer(
-            'RUNPOD_CONTAINER_DISK_GB', 40, 1, 2048
+        runpod_container_disk_gb=(
+            resources.container_disk_gb
+            if resources
+            else integer('RUNPOD_CONTAINER_DISK_GB', 40, 1, 2048)
         ),
-        runpod_volume_gb=integer('RUNPOD_VOLUME_GB', 100, 1, 65536),
-        runpod_volume_mount_path=path(
-            'RUNPOD_VOLUME_MOUNT_PATH', '/workspace'
+        runpod_volume_gb=(
+            resources.volume_gb
+            if resources
+            else integer('RUNPOD_VOLUME_GB', 100, 1, 65536)
         ),
-        runpod_min_ram_per_gpu=integer('RUNPOD_MIN_RAM_PER_GPU', 48, 1, 4096),
-        runpod_min_vcpu_per_gpu=integer('RUNPOD_MIN_VCPU_PER_GPU', 8, 1, 1024),
-        runpod_network_volume_id=text('RUNPOD_NETWORK_VOLUME_ID'),
+        runpod_volume_mount_path=(
+            Path('/workspace')
+            if resources
+            else path('RUNPOD_VOLUME_MOUNT_PATH', '/workspace')
+        ),
+        runpod_min_ram_per_gpu=(
+            resources.min_ram_per_gpu
+            if resources
+            else integer('RUNPOD_MIN_RAM_PER_GPU', 48, 1, 4096)
+        ),
+        runpod_min_vcpu_per_gpu=(
+            resources.min_vcpu_per_gpu
+            if resources
+            else integer('RUNPOD_MIN_VCPU_PER_GPU', 8, 1, 1024)
+        ),
+        runpod_network_volume_id=(
+            '' if resources else text('RUNPOD_NETWORK_VOLUME_ID')
+        ),
         opencode_version=text('OPENCODE_VERSION'),
         vllm_version=profile.vllm_version if profile else '',
         vllm_cuda_version=profile.vllm_cuda_version if profile else '',
@@ -288,6 +322,7 @@ def parse_settings(
         vllm_tensor_parallel_size=(
             profile.tensor_parallel_size if profile else 1
         ),
+        reasoning_effort=profile.reasoning_effort if profile else '',
         remote_vllm_port=remote,
         local_proxy_port=proxy,
         local_tunnel_port=tunnel,

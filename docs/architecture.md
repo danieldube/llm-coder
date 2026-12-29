@@ -105,14 +105,15 @@ Future installation or activation can recreate the integration.
 
 ## Remote runtime and storage
 
-The runtime image starts from the official CUDA 12.9 vLLM image, adds OpenSSH
+The Qwen runtime starts from the official CUDA 12.9 vLLM image, adds OpenSSH
 and the RunPod Pod startup contract, and does not install vLLM or PyTorch.
 The controller sends the packaged
 `remote/ensure-vllm.sh` over SSH; this script runs
 `/opt/llm-coding/bin/start-vllm.sh`, rather than installing dependencies.
 
-`/workspace/llm-coding/` contains the Hugging Face cache (`huggingface/`),
-`vllm.pid`, `vllm.log`, and `runtime.signature`. The script reuses a healthy
+`/workspace/llm-coding/` contains `vllm.pid`, `vllm.log`, and
+`runtime.signature`. Qwen profiles cache weights there under `huggingface/`;
+Muse Glimmer uses `/workspace/huggingface`. The script reuses a healthy
 server only when its configuration signature matches; otherwise it stops the
 recorded vLLM process and launches the image's executable. Version and vLLM
 launch settings participate in that signature but do not verify or replace
@@ -223,6 +224,10 @@ no API authentication. Remote request logs may contain prompts and source.
 Use trusted repositories and read [SECURITY.md](../SECURITY.md).
 
 ## Runtime image releases
+
+The [Muse Glimmer profile](configuration.md#muse-glimmer-15-nvfp4) uses a
+separate pinned CUDA 13.0 upstream image with the same SSH bootstrap.
+The deployment configuration supplies its published SSH runtime digest.
 
 `.github/workflows/publish-runtime-image.yml` publishes one `linux/amd64`
 image to `ghcr.io/<owner>/<repository>-runtime`. It builds from the official

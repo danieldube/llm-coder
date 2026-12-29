@@ -1,6 +1,6 @@
 # Runtime qualification
 
-All profiles reference the published CUDA 12.9 image digest. Its software and
+The Qwen profiles reference the published CUDA 12.9 image. Its software and
 SSH startup have passed CI checks, but RunPod GPU inference has not been
 qualified. Do not treat those checks as proof of model compatibility.
 
@@ -29,6 +29,12 @@ process exists. Then confirm:
 Qualify L40S with `qwen3-coder-30b-a3b-fp8` and H200 with
 `qwen3-coder-next-fp8` separately. A result on one GPU/model path does not
 qualify another.
+
+Qualify `muse-glimmer-1.5-nvfp4` on one RTX PRO 4500 Blackwell using its
+separate CUDA 13.0 image. Record driver 580 or newer, the 131,072-token context,
+and DFlash2 startup. Check the expected model, chat, and tool calls through
+`llm-doctor --activate`, then confirm the Pod stops and resumes with the same
+volume. Check the software versions against the Muse image’s CUDA 13.0 base.
 
 ## Recorded results
 

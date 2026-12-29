@@ -1,0 +1,19 @@
+FROM vllm/vllm-openai:muse-glimmer-15@sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f
+
+USER root
+
+COPY --chmod=0755 docker/vllm-python /usr/local/bin/vllm-python
+COPY --chmod=0755 docker/container-start.sh /usr/local/bin/container-start
+COPY --chmod=0755 docker/start-vllm.cuda129.sh /opt/llm-coding/bin/serve-vllm.sh
+COPY --chmod=0755 docker/start-vllm.muse-glimmer.sh /opt/llm-coding/bin/start-vllm.sh
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        openssh-server \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub \
+    && /usr/local/bin/vllm-python -c "import torch; from vllm.config import SpeculativeConfig; assert torch.version.cuda is not None; assert torch.version.cuda.startswith('13.0'); assert 'revision' in SpeculativeConfig.__annotations__" \
+    && test "${VLLM_BUILD_COMMIT}" = 3f8ad8ccdbc72f38c8117770589990472311de29
+
+ENTRYPOINT ["/usr/local/bin/container-start"]
+CMD []

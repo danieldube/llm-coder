@@ -49,3 +49,7 @@ Add records here as new design decisions are made.
 - [0004 Declare persistent storage at Pod creation](0004-explicit-pod-storage.md)
 - [0005 Preserve saved Pod fingerprints across API versions](0005-preserve-pod-fingerprint.md)
 - [0006 Reconcile ambiguous initial create results by name](0006-reconcile-ambiguous-create.md)
+- [0007 Wrap the pinned Muse Glimmer image for SSH](0007-muse-glimmer-runtime.md)
+- [0008 Bind Muse Glimmer to the RTX PRO 4500 request](0008-muse-glimmer-placement.md)
+- [0009 Pin the Muse Glimmer DFlash2 drafter](0009-muse-glimmer-dflash.md)
+- [0010 Configure Muse Glimmer reasoning in OpenCode](0010-muse-glimmer-reasoning.md)

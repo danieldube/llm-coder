@@ -316,6 +316,8 @@ def _pod_spec_fingerprint(config: Settings, public_key: str) -> str:
         'volume_gb': config.runpod_volume_gb,
         'volume_mount_path': str(config.runpod_volume_mount_path),
     }
+    if config.runpod_min_cuda_version:
+        value['min_cuda_version'] = config.runpod_min_cuda_version
     encoded = json.dumps(value, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(encoded.encode()).hexdigest()
 

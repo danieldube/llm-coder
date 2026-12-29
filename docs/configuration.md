@@ -59,20 +59,21 @@ ID, served name, context/output limits, vLLM/CUDA versions, all vLLM launch
 flags, GPU type/count, and tensor parallelism. Direct settings for those values
 are rejected to prevent a model from starting on incompatible hardware.
 The available keys are `qwen3-coder-30b-a3b-fp8`,
-`qwen3-coder-next-fp8`, and `qwen3.8-nvfp4`. The latter requests one NVIDIA
-GeForce RTX 5090, uses a 32K context, and starts vLLM with FP8 KV cache,
-eager mode, language-model-only mode, and the `qwen3` reasoning parser.
+`qwen3-coder-next-fp8`, `qwen3.8-nvfp4`, and `muse-glimmer-1.5-nvfp4`.
+The Qwen 3.8 profile requests one NVIDIA GeForce RTX 5090, uses a 32K
+context, FP8 KV cache, eager mode, and the `qwen3` reasoning parser.
 
-`RUNPOD_IMAGE_REPOSITORY` supplies the registry/repository prefix. The selected
-`MODEL` appends the reviewed immutable digest of the published CUDA 12.9
-image. Changing that digest replaces the selected Pod. Each profile requires
-RunPod hosts reporting CUDA capability `12.9` or `13.0`; availability may be
-lower than with unconstrained placement.
+`RUNPOD_IMAGE_REPOSITORY` supplies the registry/repository prefix.
+The Qwen profiles append the reviewed CUDA 12.9 runtime digest and request
+hosts reporting CUDA capability `12.9` or `13.0`. Muse Glimmer uses the
+separate CUDA 13.0 runtime described below. An image digest change makes
+the saved Pod incompatible with the new profile.
 
 | Provider setting | Default | Contract |
 | --- | --- | --- |
 | `RUNPOD_CLOUD_TYPE` | `SECURE` | `SECURE` or `COMMUNITY` |
-| `RUNPOD_IMAGE_REPOSITORY` | Required | Runtime-image repository; the model selects its digest |
+| `RUNPOD_IMAGE_REPOSITORY` | Required | Runtime-image repository |
+| `RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` | Empty | Published SSH runtime digest required for `muse-glimmer-1.5-nvfp4` |
 | `RUNPOD_CONTAINER_REGISTRY_AUTH_ID` | Empty | RunPod registry credential ID, never a token |
 | `RUNPOD_CONTAINER_DISK_GB` | `40` | 1–2048 GiB |
 | `RUNPOD_VOLUME_GB` | `100` | 10–65536 GiB for new Pods without a network volume |
@@ -82,7 +83,7 @@ lower than with unconstrained placement.
 | `RUNPOD_NETWORK_VOLUME_ID` | Empty | Existing network volume mounted in place of a Pod-local volume disk |
 
 RunPod REST v2 creates an on-demand Pod with the selected model's GPU type,
-count, and allowed CUDA versions (`12.9` and `13.0`). The request explicitly
+count, and CUDA placement constraint. The request explicitly
 mounts a Pod-local volume disk or the configured network volume and publishes
 only `22/tcp`. The 10 GiB minimum applies when creating a Pod-local volume.
 Existing Pods can resume with their saved configuration and storage.
@@ -119,6 +120,43 @@ kernels work; real-GPU inference qualification remains required.
 download. An existing binary reporting that version is reused without hashing.
 The generated provider is `runpod`, uses `@ai-sdk/openai-compatible`, and serves
 `SERVED_MODEL_NAME` at `http://127.0.0.1:LOCAL_PROXY_PORT/v1`.
+
+## Muse Glimmer 1.5 NVFP4
+
+`MODEL=muse-glimmer-1.5-nvfp4` requests one NVIDIA RTX PRO 4500 Blackwell
+(32 GB VRAM), at least 32 GB RAM and eight vCPUs, a 50 GB container disk,
+and a 50 GB Pod-local volume at `/workspace`. These settings take precedence
+over the shared disk, RAM, vCPU, mount-path, and network-volume settings.
+RunPod applies a CUDA 13.0 minimum and the launcher checks for NVIDIA
+driver 580 or newer.
+
+Build and publish the SSH runtime for Linux amd64 to the repository RunPod
+will pull from. The Dockerfile pins the official `muse-glimmer-15` image and
+adds the controller's SSH entrypoint and launcher:
+
+```bash
+muse_image='ghcr.io/OWNER/REPOSITORY:muse-glimmer-15'
+docker buildx build --platform linux/amd64 --push \
+  --file docker/Dockerfile.muse-glimmer --tag "$muse_image" .
+docker buildx imagetools inspect "$muse_image"
+```
+
+Set `RUNPOD_IMAGE_REPOSITORY` to the repository without the tag and
+`RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` to the published digest reported by
+`imagetools inspect`. Then select the model in `config.env` and follow
+[Applying changes](#applying-changes).
+
+The launcher uses 131,072 context tokens, two sequences, 90% GPU memory,
+both `muse_glimmer` parsers, and the pinned NVFP4 DFlash2 drafter with 15
+speculative tokens. It caches the weights at `/workspace/huggingface`
+and listens on `127.0.0.1` inside the Pod. OpenCode connects through the
+usual local proxy with `high` reasoning by default and an `xhigh` variant.
+Direct OpenAI clients can send `reasoning_effort: "high"` with the API
+model ID `meta-models/Muse-Glimmer-1.5-30B-NVFP4`.
+
+The 131K context has not been qualified on this GPU. See the
+[vLLM serving recipe](https://recipes.vllm.ai/meta-models/Muse-Glimmer-1.5-30B)
+and the [GPU qualification procedure](runtime-qualification.md).
 
 ## Applying changes
 

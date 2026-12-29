@@ -8,11 +8,21 @@ _RUNTIME_DIGEST = (
 
 
 @dataclass(frozen=True)
+class LocalPodResources:
+    """Fixed placement and disk sizes for a model profile."""
+
+    container_disk_gb: int
+    volume_gb: int
+    min_ram_per_gpu: int
+    min_vcpu_per_gpu: int
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     """All model-owned settings, including its RunPod hardware contract."""
 
     key: str
-    runtime_image_digest: str
+    runtime_image_digest: str | None
     vllm_version: str
     vllm_cuda_version: str
     model_id: str
@@ -31,6 +41,9 @@ class ModelSpec:
     runpod_gpu_type: str
     runpod_gpu_count: int
     tensor_parallel_size: int
+    min_cuda_version: str = ''
+    pod_resources: LocalPodResources | None = None
+    reasoning_effort: str = ''
 
 
 MODEL_SPECS: dict[str, ModelSpec] = {
@@ -100,11 +113,46 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         runpod_gpu_count=1,
         tensor_parallel_size=1,
     ),
+    'muse-glimmer-1.5-nvfp4': ModelSpec(
+        key='muse-glimmer-1.5-nvfp4',
+        runtime_image_digest=None,
+        vllm_version='muse-glimmer-15',
+        vllm_cuda_version='130',
+        model_id='meta-models/Muse-Glimmer-1.5-30B-NVFP4',
+        model_revision='10be8b0abc62ea899ac715f7d9ad29517b203604',
+        served_model_name='meta-models/Muse-Glimmer-1.5-30B-NVFP4',
+        display_name='Muse Glimmer 1.5 30B NVFP4',
+        context_size=131072,
+        max_output_tokens=16384,
+        gpu_memory_utilization=0.90,
+        kv_cache_dtype='auto',
+        enforce_eager=False,
+        language_model_only=False,
+        max_num_seqs=2,
+        reasoning_parser='muse_glimmer',
+        tool_call_parser='muse_glimmer',
+        runpod_gpu_type='NVIDIA RTX PRO 4500 Blackwell',
+        runpod_gpu_count=1,
+        tensor_parallel_size=1,
+        min_cuda_version='13.0',
+        pod_resources=LocalPodResources(
+            container_disk_gb=50,
+            volume_gb=50,
+            min_ram_per_gpu=32,
+            min_vcpu_per_gpu=8,
+        ),
+        reasoning_effort='high',
+    ),
 }
 
 
 def validate_runtime_contract(spec: ModelSpec) -> None:
     """Reject a profile whose reviewed image and vLLM contract disagree."""
+    if spec.runtime_image_digest is None and (
+        spec.vllm_version,
+        spec.vllm_cuda_version,
+    ) == ('muse-glimmer-15', '130'):
+        return
     if spec.runtime_image_digest != _RUNTIME_DIGEST:
         raise ValueError('Model must use the reviewed runtime image digest')
     if (spec.vllm_version, spec.vllm_cuda_version) != ('0.28.0', '129'):

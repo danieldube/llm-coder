@@ -273,17 +273,21 @@ def pod_create_body(config: Settings, public_key: str) -> dict[str, Any]:
         mounts = {
             'persistent': {'size': config.runpod_volume_gb, 'path': path}
         }
+    gpu: dict[str, Any] = {
+        'id': config.runpod_gpu_type,
+        'count': config.runpod_gpu_count,
+        'minRamPerGpu': config.runpod_min_ram_per_gpu,
+        'minVcpuCountPerGpu': config.runpod_min_vcpu_per_gpu,
+    }
+    if config.runpod_min_cuda_version:
+        gpu['minCudaVersion'] = config.runpod_min_cuda_version
+    else:
+        gpu['allowedCudaVersions'] = list(config.runpod_allowed_cuda_versions)
     body: dict[str, Any] = {
         'name': config.runpod_pod_name,
         'image': config.runpod_image,
         'cloud': config.runpod_cloud_type,
-        'gpu': {
-            'id': config.runpod_gpu_type,
-            'count': config.runpod_gpu_count,
-            'allowedCudaVersions': list(config.runpod_allowed_cuda_versions),
-            'minRamPerGpu': config.runpod_min_ram_per_gpu,
-            'minVcpuCountPerGpu': config.runpod_min_vcpu_per_gpu,
-        },
+        'gpu': gpu,
         'disk': config.runpod_container_disk_gb,
         'mounts': mounts,
         'ports': ['22/tcp'],
