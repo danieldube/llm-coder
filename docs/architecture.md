@@ -69,8 +69,10 @@ requires a replacement. The controller validates the replacement request
 before stopping the selected Pod and stops it only when RunPod advertises
 that action. Shutdown also checks the advertised actions and reports when
 a Pod may remain allocated. Before either an initial or replacement create,
-the controller persists a pending marker. It retains the marker when the
-result is ambiguous or selection cannot be saved. See
+the controller persists a pending marker. After a successful create, it records
+the returned ID before changing local selection. Startup and shutdown can
+verify that Pod and finish a partial selection write. An ambiguous create
+still requires operator recovery. See
 [Pod recovery](configuration.md#pod-recovery).
 
 Endpoint discovery waits for `RUNNING` and an assigned `ssh.direct` address.
@@ -213,7 +215,9 @@ activates the socket nor checks the response for the expected model ID.
 | `3` | Unit, provider, or endpoint inspection failed |
 
 A listening socket with stopped proxy/tunnel/Pod produces `2`, including after
-normal idle shutdown. API and protocol errors remain distinct in output.
+normal idle shutdown. A pending create reports its marker and recovery path
+and produces `2` when local inspection succeeds. API and protocol errors
+remain distinct in output.
 
 ## Security boundary
 

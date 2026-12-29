@@ -47,16 +47,17 @@ from .ssh import (
 from .state import (
     ACTIVATION_FAILURE_FILE,
     ACTIVATION_STATUS_FILE,
+    PENDING_POD_CREATE_FILE,
     FileStateStore,
     atomic_write_private,
     lifecycle_lock,
+    pending_pod_create,
+    pending_pod_create_detail,
 )
 from .systemd import Systemd
 from .systemd import ensure_socket as systemd_ensure_socket
 from .systemd import install as systemd_install
 from .vllm import VLLMProtocolError, VLLMStatusError, response_model_ids
-
-_PENDING_POD_CREATE = 'runtime.pod-create-pending'
 
 
 class PodProvider(Protocol):
@@ -252,11 +253,65 @@ def _is_capacity_error(exc: Exception) -> bool:
 
 
 def _unresolved_create(path: Path) -> RuntimeError:
-    return RuntimeError(
-        f'RunPod Pod creation is unresolved ({path}). '
-        'Verify the outcome in the original RunPod account and follow '
-        'the Pod recovery procedure in docs/configuration.md.'
-    )
+    return RuntimeError(pending_pod_create_detail(path))
+
+
+def _finish_pod_selection(
+    state: RuntimeState,
+    pending: Path,
+    pod_id: str,
+    fingerprint: str,
+    replacing: str | None,
+    run: CommandRunner,
+) -> None:
+    if replacing is not None:
+        forget_endpoint_for_replacement(state.directory, replacing, run)
+    state.write_pod_id(pod_id)
+    state.write_pod_spec(fingerprint)
+    if state.read_pod_id() != pod_id or state.read_pod_spec() != fingerprint:
+        raise _unresolved_create(pending)
+    pending.unlink()
+
+
+def _recover_pod_selection(
+    state: RuntimeState,
+    client: PodProvider,
+    pending: Path,
+    run: CommandRunner,
+) -> dict[str, Any]:
+    try:
+        intent = json.loads(pending.read_text(encoding='utf-8'))
+    except (ValueError, OSError) as exc:
+        raise _unresolved_create(pending) from exc
+    if not isinstance(intent, dict) or 'replacing' not in intent:
+        raise _unresolved_create(pending)
+    pod_id = intent.get('pod_id')
+    fingerprint = intent.get('fingerprint')
+    replacing = intent['replacing']
+    if (
+        not isinstance(pod_id, str)
+        or not pod_id
+        or not isinstance(fingerprint, str)
+        or not fingerprint
+        or (replacing is not None and not isinstance(replacing, str))
+        or state.read_pod_id() not in (replacing, pod_id)
+    ):
+        raise _unresolved_create(pending)
+    bound_id = endpoint_pod_id(state.directory)
+    if bound_id is not None and bound_id != replacing:
+        raise _unresolved_create(pending)
+    try:
+        pod = client.get_pod(pod_id)
+    except (
+        RunPodAPIError,
+        RunPodProtocolError,
+        requests.RequestException,
+    ) as exc:
+        raise _unresolved_create(pending) from exc
+    if pod['id'] != pod_id or pod['name'] != intent.get('name'):
+        raise _unresolved_create(pending)
+    _finish_pod_selection(state, pending, pod_id, fingerprint, replacing, run)
+    return pod
 
 
 def _create_and_select_pod(
@@ -268,8 +323,12 @@ def _create_and_select_pod(
     *,
     replacing: str | None = None,
 ) -> str:
-    pending = state.directory / _PENDING_POD_CREATE
-    intent = {'name': body['name'], 'replacing': replacing}
+    pending = state.directory / PENDING_POD_CREATE_FILE
+    intent = {
+        'name': body['name'],
+        'replacing': replacing,
+        'fingerprint': fingerprint,
+    }
     try:
         atomic_write_private(pending, json.dumps(intent), create_only=True)
     except FileExistsError:
@@ -289,11 +348,9 @@ def _create_and_select_pod(
         raise _unresolved_create(pending) from exc
     except (RunPodProtocolError, requests.RequestException) as exc:
         raise _unresolved_create(pending) from exc
-    if replacing is not None:
-        forget_endpoint_for_replacement(state.directory, replacing, run)
-    state.write_pod_id(pod_id)
-    state.write_pod_spec(fingerprint)
-    pending.unlink()
+    # Record the confirmed ID before altering the selection. See ADR 0012.
+    atomic_write_private(pending, json.dumps({**intent, 'pod_id': pod_id}))
+    _finish_pod_selection(state, pending, pod_id, fingerprint, replacing, run)
     return pod_id
 
 
@@ -357,15 +414,13 @@ def _replace_pod(
 
 
 def _select_pod(
-    state: RuntimeState, client: PodProvider, name: str
+    state: RuntimeState,
+    client: PodProvider,
+    name: str,
+    run: CommandRunner = run_command,
 ) -> dict[str, Any] | None:
-    pending = state.directory / _PENDING_POD_CREATE
-    try:
-        pending.lstat()
-    except FileNotFoundError:
-        pass
-    else:
-        raise _unresolved_create(pending)
+    if (pending := pending_pod_create(state.directory)) is not None:
+        return _recover_pod_selection(state, client, pending, run)
     persisted_id = state.read_pod_id()
     bound_id = endpoint_pod_id(state.directory)
     if bound_id is not None and bound_id != persisted_id:
@@ -442,7 +497,7 @@ def up(
             )
         state.set_activation_status('Checking the RunPod pod')
         client = provider or RunPodClient(config.runpod_api_key)
-        pod = _select_pod(state, client, config.runpod_pod_name)
+        pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
         if pod is None:
             state.set_activation_status('Creating a RunPod pod')
             pod_id = _create_and_select_pod(
@@ -632,7 +687,7 @@ def down(
             errors.append(f'could not stop the SSH tunnel ({exc})')
         try:
             client = provider or RunPodClient(config.runpod_api_key)
-            pod = _select_pod(state, client, config.runpod_pod_name)
+            pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
             if pod is not None:
                 _stop_selected_pod(client, pod)
         except (

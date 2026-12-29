@@ -151,16 +151,27 @@ saved `runtime.pod-id` in the original RunPod account or team. If it still
 exists, restore API key access and retry. The saved ID, fingerprint, and SSH
 trust are retained for this case.
 
-If `runtime.pod-create-pending` exists in the state directory, verify the
-create outcome in the original account before retrying. The file records the
-requested name and the prior Pod ID, if any. Check for a newly created Pod and
-stop it in RunPod if it would otherwise be left running. A name match alone
-cannot establish the outcome. Keep the marker while the result is uncertain.
+If `runtime.pod-create-pending` exists, `llm-status` shows the marker and
+reports degraded status unless a local inspection also fails. When the marker
+contains the ID returned by RunPod and the requested fingerprint, startup and
+shutdown can verify that ID and name in RunPod and finish saving the selection.
+The controller clears the marker after saving and verifying both the ID and
+fingerprint. If lookup fails, restore access to the original account and retry.
 
-Before changing state files, ensure the local socket, proxy, and tunnel are
-stopped and no activation is running. Archive the marker once you have
-resolved the outcome and verified which Pod should remain selected. If you
-confirmed the saved Pod is gone and intend to create a fresh one, archive
+For a marker without a confirmed ID or fingerprint, check the create outcome
+in the original account. A name match alone cannot establish the outcome.
+Keep the marker while the outcome is uncertain. Stop any Pod that would
+otherwise be left running.
+
+Before editing state files, ensure the local socket, proxy, and tunnel are
+stopped and no activation is running. Before archiving the marker, verify
+that `runtime.pod-id` and the fingerprint in `runtime.pod-spec.json` belong
+to the same verified deployment and that any saved SSH endpoint belongs to
+that Pod. Restore a verified set from backup if needed. If you cannot verify
+a fingerprint for the selected Pod, archive the unverified specification and
+keep the verified ID and its matching SSH endpoint. Startup will then require
+manual specification verification before replacement. If you confirmed the
+saved Pod is gone and intend to create a fresh one, archive
 `runtime.pod-id`, `runtime.pod-spec.json`, and `runtime.ssh-endpoint.json`
 together. If the old endpoint will be reused, verify the new host key in
 RunPod before removing that endpoint's precise entry from `known_hosts`.

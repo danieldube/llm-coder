@@ -54,3 +54,5 @@ Add records here as new design decisions are made.
 - [0009 Use RunPod actions to decide when to stop a Pod](0009-honor-pod-stop-actions.md)
 - [0010 Validate the request before stopping a Pod for replacement](0010-validate-pod-before-replacement.md)
 - [0011 Apply the remaining startup budget to each SSH probe](0011-bound-ssh-readiness-probe.md)
+- [0012 Recover the confirmed Pod selection from the pending marker](0012-recover-confirmed-pod-selection.md)
+- [0013 Report pending Pod creation in status](0013-report-pending-pod-creation.md)

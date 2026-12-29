@@ -12,11 +12,28 @@ from pathlib import Path
 
 POD_STATE_FILE = 'runtime.pod-id'
 POD_SPEC_FILE = 'runtime.pod-spec.json'
+PENDING_POD_CREATE_FILE = 'runtime.pod-create-pending'
 ACTIVATION_FAILURE_FILE = 'runtime.activation-error'
 ACTIVATION_STATUS_FILE = 'runtime.activation-status'
 LIFECYCLE_LOCK_FILE = 'runtime.lock'
 LIFECYCLE_LOCK_RETRY_SECONDS = 0.1
 _KNOWN_OPERATIONS = frozenset({'install', 'shutdown', 'startup', 'uninstall'})
+
+
+def pending_pod_create(directory: Path) -> Path | None:
+    path = directory / PENDING_POD_CREATE_FILE
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    return path
+
+
+def pending_pod_create_detail(path: Path) -> str:
+    return (
+        f'RunPod Pod creation is unresolved ({path}). '
+        'See the Pod recovery procedure in docs/configuration.md.'
+    )
 
 
 def _fsync_directory(directory: Path) -> None:

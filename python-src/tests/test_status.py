@@ -44,6 +44,31 @@ class TestProviderStatus(unittest.TestCase):
         result = inspect_provider(_settings(), self.state_dir, client)
         self.assertEqual(result.state, ProviderState.NO_SELECTED_POD)
 
+    def test_pending_create_is_degraded_even_with_all_units_inactive(
+        self,
+    ) -> None:
+        marker = self.state_dir / 'runtime.pod-create-pending'
+        marker.write_text('{}')
+        client = MagicMock()
+        client.get_pods.return_value = []
+        systemd = MagicMock()
+        systemd.run.return_value.stdout = (
+            'LoadState=loaded\nActiveState=inactive\nSubState=dead\n'
+        )
+        with patch(
+            'llm_coding.status.requests.get',
+            side_effect=requests.ConnectionError,
+        ):
+            result = inspect_runtime(
+                _settings(), self.state_dir, systemd=systemd, provider=client
+            )
+        self.assertEqual(result.exit_code, 2)
+        self.assertEqual(result.provider.state.value, 'pod-create-pending')
+        self.assertIn(str(marker), result.provider.detail)
+        self.assertIn('Pod recovery', result.provider.detail)
+        self.assertEqual(marker.read_text(), '{}')
+        client.get_pods.assert_not_called()
+
     def test_selected_pod_is_missing_or_inaccessible(self) -> None:
         (self.state_dir / 'runtime.pod-id').write_text('gone\n')
         client = MagicMock()

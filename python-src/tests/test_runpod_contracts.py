@@ -599,27 +599,51 @@ class TestPersistedPodIdentity(unittest.TestCase):
             (self.manager.state_dir / 'runtime.pod-create-pending').exists()
         )
 
-    def test_interrupted_selection_write_leaves_create_pending(self) -> None:
+    def test_startup_recovers_interrupted_replacement_selection(self) -> None:
         client = MagicMock()
         client.create_pod.return_value = 'created'
         config = _settings(self.manager.state_dir)
+        self.manager.load_settings.return_value = config
+        (self.manager.state_dir / 'id_ed25519.pub').write_text('public')
+        self.state.write_pod_id('old')
+        self.state.write_pod_spec('old-specification')
         with (
             patch.object(
                 self.state, 'write_pod_spec', side_effect=OSError('disk error')
             ),
             self.assertRaisesRegex(OSError, 'disk error'),
         ):
-            runtime._create_and_select_pod(
-                self.state,
-                client,
-                pod_create_body(config, 'public'),
-                'fingerprint',
-                MagicMock(),
+            runtime._replace_pod(
+                self.state, client, _pod('old'), config, 'public', MagicMock()
             )
         self.assertEqual(self.state.read_pod_id(), 'created')
-        with self.assertRaisesRegex(RuntimeError, 'unresolved'):
-            runtime._select_pod(self.state, client, 'model')
-        client.get_pod.assert_not_called()
+        self.assertEqual(self.state.read_pod_spec(), 'old-specification')
+        marker = self.state.directory / 'runtime.pod-create-pending'
+        client.get_pod.return_value = {
+            **_pod('created'),
+            'name': config.runpod_pod_name,
+        }
+        client.get_pod_endpoint.side_effect = RuntimeError('endpoint probe')
+        with (
+            patch.object(runtime, 'ConfigManager', return_value=self.manager),
+            patch.object(runtime, 'ensure_acp_registration'),
+        ):
+            with patch.object(client, 'get_pod', return_value=_pod('other')):
+                with self.assertRaisesRegex(RuntimeError, 'unresolved'):
+                    runtime.up(provider=client)
+            self.assertTrue(marker.exists())
+            self.assertEqual(self.state.read_pod_spec(), 'old-specification')
+            with self.assertRaisesRegex(RuntimeError, 'endpoint probe'):
+                runtime.up(provider=client)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.state.read_pod_id(), 'created')
+        self.assertEqual(
+            self.state.read_pod_spec(),
+            runtime._pod_spec_fingerprint(config, 'public'),
+        )
+        client.get_pod.assert_called_once_with('created')
+        client.stop_pod.assert_called_once_with('old')
+        client.create_pod.assert_called_once()
         client.find_pod_by_name.assert_not_called()
 
     def test_invalid_replacement_payload_leaves_old_pod_running(self) -> None:

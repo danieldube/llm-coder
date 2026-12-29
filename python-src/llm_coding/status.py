@@ -9,11 +9,16 @@ import requests
 
 from .config import Settings
 from .runpod import RunPodAPIError, RunPodClient, RunPodProtocolError
-from .state import FileStateStore
+from .state import (
+    FileStateStore,
+    pending_pod_create,
+    pending_pod_create_detail,
+)
 from .systemd import Systemd, UnitState, UnitStatus, inspect_unit
 
 
 class ProviderState(str, Enum):
+    POD_CREATE_PENDING = 'pod-create-pending'
     NO_SELECTED_POD = 'no-selected-pod'
     SELECTED_POD_MISSING = 'selected-pod-missing'
     AMBIGUOUS_LEGACY_NAME = 'ambiguous-legacy-name'
@@ -81,6 +86,11 @@ def inspect_provider(
 ) -> ProviderStatus:
     """Inspect the persisted selection, never silently replacing it by name."""
     try:
+        if (pending := pending_pod_create(state_dir)) is not None:
+            return ProviderStatus(
+                ProviderState.POD_CREATE_PENDING,
+                detail=pending_pod_create_detail(pending),
+            )
         pod_id = FileStateStore(state_dir).read_pod_id()
         provider = client or RunPodClient(config.runpod_api_key)
         if pod_id:
