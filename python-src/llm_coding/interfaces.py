@@ -36,6 +36,7 @@ class CommandRunner(Protocol):
         capture_output: bool = False,
         input: str | None = None,  # noqa: A002 - match subprocess.run
         diagnostics: bool = False,
+        timeout: float | None = None,
     ) -> CompletedProcess[str]: ...
 
 

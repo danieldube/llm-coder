@@ -144,6 +144,29 @@ ACP registration stores MCP settings on the named agent. If an earlier
 installation set shared `default_mcp_settings` entries, review those values
 in `~/.jetbrains/acp.json` before changing the defaults for other agents.
 
+## Pod recovery
+
+A saved Pod that returns HTTP 404 may be deleted or inaccessible. Verify the
+saved `runtime.pod-id` in the original RunPod account or team. If it still
+exists, restore API key access and retry. The saved ID, fingerprint, and SSH
+trust are retained for this case.
+
+If `runtime.pod-create-pending` exists in the state directory, verify the
+create outcome in the original account before retrying. The file records the
+requested name and the prior Pod ID, if any. Check for a newly created Pod and
+stop it in RunPod if it would otherwise be left running. A name match alone
+cannot establish the outcome. Keep the marker while the result is uncertain.
+
+Before changing state files, ensure the local socket, proxy, and tunnel are
+stopped and no activation is running. Archive the marker once you have
+resolved the outcome and verified which Pod should remain selected. If you
+confirmed the saved Pod is gone and intend to create a fresh one, archive
+`runtime.pod-id`, `runtime.pod-spec.json`, and `runtime.ssh-endpoint.json`
+together. If the old endpoint will be reused, verify the new host key in
+RunPod before removing that endpoint's precise entry from `known_hosts`.
+Check for same-name Pods before retrying, since adoption of an existing
+Pod still requires manual specification verification.
+
 ## Removal
 
 `llm-down --remove-integration` removes only generated OpenCode configuration

@@ -12,9 +12,11 @@ from llm_coding.config import Settings
 from llm_coding.runpod import RunPodAPIError, RunPodProtocolError
 from llm_coding.status import (
     EndpointState,
+    OverallState,
     ProviderState,
     _inspect_endpoint,
     inspect_provider,
+    inspect_runtime,
 )
 
 
@@ -42,13 +44,28 @@ class TestProviderStatus(unittest.TestCase):
         result = inspect_provider(_settings(), self.state_dir, client)
         self.assertEqual(result.state, ProviderState.NO_SELECTED_POD)
 
-    def test_selected_pod_no_longer_exists(self) -> None:
+    def test_selected_pod_is_missing_or_inaccessible(self) -> None:
         (self.state_dir / 'runtime.pod-id').write_text('gone\n')
         client = MagicMock()
         client.get_pod.side_effect = RunPodAPIError('missing', 404)
-        result = inspect_provider(_settings(), self.state_dir, client)
-        self.assertEqual(result.state, ProviderState.SELECTED_POD_MISSING)
-        self.assertEqual(result.pod_id, 'gone')
+        systemd = MagicMock()
+        systemd.run.return_value.stdout = (
+            'LoadState=loaded\nActiveState=inactive\nSubState=dead\n'
+        )
+        with patch(
+            'llm_coding.status.requests.get',
+            side_effect=requests.ConnectionError,
+        ):
+            result = inspect_runtime(
+                _settings(), self.state_dir, systemd=systemd, provider=client
+            )
+        self.assertEqual(
+            result.provider.state, ProviderState.SELECTED_POD_MISSING
+        )
+        self.assertEqual(result.provider.pod_id, 'gone')
+        self.assertIn('missing or inaccessible', result.provider.detail)
+        self.assertEqual(result.overall, OverallState.INSPECTION_FAILED)
+        client.get_pods.assert_not_called()
 
     def test_ambiguous_legacy_name(self) -> None:
         client = MagicMock()
