@@ -52,6 +52,12 @@ Keep generated metadata, `build/`, `dist/`, and `.venv/` out of commits.
 
 ## Implementation rules
 
+- Follow the mandatory [ADR workflow](docs/adrs/README.md) for every change.
+  Include one ADR per design decision in the same change, including any
+  decision you would explain to a reviewer or justify in a code comment.
+- Use code comments only to explain why. Keep the rationale for design
+  decisions and any explanation longer than one line in an ADR. Reference
+  the ADR by number in the comment.
 - Use the repository `.venv` for all development Python commands. Never install
   packages into or run checks with system Python. The disposable wheel-test
   environment described in CONTRIBUTING.md is the validation exception.
@@ -90,6 +96,7 @@ contact RunPod. Static checks require `jq` and run ShellCheck when available.
 Do not weaken checks to accommodate an unavailable network or tool; report the
 blocker. CI additionally tests Python 3.11/3.13 and rejects installation on 3.10.
 
+Verify that all required ADRs are included and comment references are correct.
 Review the final diff for unrelated changes, stale documentation, secrets, and
 asset drift. Keep documentation technical and concise; use Mermaid when it
 clarifies flows. Use top-to-bottom Mermaid layouts and keep diagrams narrow;

@@ -24,3 +24,4 @@ pyvenv.cfg
 .tox/
 .mypy_cache/
 .hypothesis/
+.codex/

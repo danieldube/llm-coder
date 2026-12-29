@@ -116,6 +116,7 @@ is enabled, so review logs for sensitive content before sharing.
 ## Development and design
 
 - [Architecture](docs/architecture.md): data flow, lifecycle, state, and modules.
+- [Architecture decision records](docs/adrs/README.md) and the required workflow.
 - [Configuration](docs/configuration.md): schema, paths, changes, and removal.
 - [Contributing](CONTRIBUTING.md): environment setup and required validation.
 - [Agent instructions](AGENTS.md): implementation constraints and source map.

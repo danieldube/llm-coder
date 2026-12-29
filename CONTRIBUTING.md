@@ -5,6 +5,15 @@ Use Ruff's 79-character Python lines and single quotes, fully typed functions,
 and strict mypy. Fix findings rather than suppressing them unless a narrow
 exception is justified. Keep prose concise and use Mermaid for useful diagrams.
 
+## Architecture decision records
+
+Developers and agents must follow the [ADR workflow](docs/adrs/README.md).
+Include one small ADR per design decision in the same change. If you would
+explain a decision to a reviewer or justify it in a code comment, record it
+in an ADR. Use comments only to explain why and reference the ADR by number
+when documenting a design decision or a rationale longer than one line.
+Reviewers must verify ADR coverage before approving the change.
+
 ## Required local validation
 
 Create the repository environment with Python 3.11 or newer and install the
