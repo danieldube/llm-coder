@@ -42,3 +42,10 @@ explaining, improve the names or structure of the code.
 ## Index
 
 Add records here as new design decisions are made.
+
+- [0001 Use the RunPod v2 Pod lifecycle contract](0001-runpod-v2-lifecycle.md)
+- [0002 Read every Pod list page before name adoption](0002-pod-list-pagination.md)
+- [0003 Use the direct SSH endpoint within the startup budget](0003-direct-ssh-readiness.md)
+- [0004 Declare persistent storage at Pod creation](0004-explicit-pod-storage.md)
+- [0005 Preserve saved Pod fingerprints across API versions](0005-preserve-pod-fingerprint.md)
+- [0006 Reconcile ambiguous initial create results by name](0006-reconcile-ambiguous-create.md)

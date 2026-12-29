@@ -53,8 +53,8 @@ class TestProviderStatus(unittest.TestCase):
     def test_ambiguous_legacy_name(self) -> None:
         client = MagicMock()
         client.get_pods.return_value = [
-            {'id': 'one', 'name': 'model', 'desiredStatus': 'EXITED'},
-            {'id': 'two', 'name': 'model', 'desiredStatus': 'RUNNING'},
+            {'id': 'one', 'name': 'model', 'status': 'EXITED'},
+            {'id': 'two', 'name': 'model', 'status': 'RUNNING'},
         ]
         result = inspect_provider(_settings(), self.state_dir, client)
         self.assertEqual(result.state, ProviderState.AMBIGUOUS_LEGACY_NAME)
@@ -85,7 +85,7 @@ class TestProviderStatus(unittest.TestCase):
                 client.get_pod.return_value = {
                     'id': 'selected',
                     'name': 'model',
-                    'desiredStatus': lifecycle,
+                    'status': lifecycle,
                 }
                 result = inspect_provider(_settings(), self.state_dir, client)
                 self.assertEqual(result.state, ProviderState.AVAILABLE)

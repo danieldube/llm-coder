@@ -75,15 +75,17 @@ lower than with unconstrained placement.
 | `RUNPOD_IMAGE_REPOSITORY` | Required | Runtime-image repository; the model selects its digest |
 | `RUNPOD_CONTAINER_REGISTRY_AUTH_ID` | Empty | RunPod registry credential ID, never a token |
 | `RUNPOD_CONTAINER_DISK_GB` | `40` | 1–2048 GiB |
-| `RUNPOD_VOLUME_GB` | `100` | 1–65536 GiB; used without a network volume |
+| `RUNPOD_VOLUME_GB` | `100` | 10–65536 GiB for new Pods without a network volume |
 | `RUNPOD_VOLUME_MOUNT_PATH` | `/workspace` | Keep this value; remote cache paths are fixed |
 | `RUNPOD_MIN_RAM_PER_GPU` | `48` | 1–4096 GiB |
 | `RUNPOD_MIN_VCPU_PER_GPU` | `8` | 1–1024 |
-| `RUNPOD_NETWORK_VOLUME_ID` | Empty | Existing network volume; replaces `volumeInGb` in create request |
+| `RUNPOD_NETWORK_VOLUME_ID` | Empty | Existing network volume mounted in place of a Pod-local volume disk |
 
-The create request uses the selected model's GPU count/type,
-`allowedCudaVersions=["12.9", "13.0"]`, `interruptible=false`, public IP
-support, and `22/tcp` only.
+RunPod REST v2 creates an on-demand Pod with the selected model's GPU type,
+count, and allowed CUDA versions (`12.9` and `13.0`). The request explicitly
+mounts a Pod-local volume disk or the configured network volume and publishes
+only `22/tcp`. The 10 GiB minimum applies when creating a Pod-local volume.
+Existing Pods can resume with their saved configuration and storage.
 The selected image must include this project's vLLM launcher and the RunPod
 SSH startup integration. It uses RunPod's documented `PUBLIC_KEY` variable.
 

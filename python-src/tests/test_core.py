@@ -274,8 +274,7 @@ class FocusedModuleTests(unittest.TestCase):
                 'PUBLIC_KEY': 'ssh-ed25519 public',
             },
         )
-        self.assertNotIn('containerRegistryAuthId', body)
-        self.assertEqual(body['gpuTypePriority'], 'availability')
+        self.assertNotIn('registry', body)
 
     def test_state_store_writes_private_pod_identity_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

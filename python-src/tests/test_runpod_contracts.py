@@ -6,6 +6,7 @@ import stat
 import tempfile
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
@@ -16,15 +17,15 @@ from llm_coding.config import Settings
 from llm_coding.runpod import (
     RunPodAPIError,
     RunPodClient,
-    RunPodPodStoppedError,
     RunPodProtocolError,
+    pod_create_body,
 )
 from llm_coding.ssh import prepare_endpoint
 from llm_coding.state import FileStateStore
 
 
 def _pod(pod_id: str = 'pod-1', name: str = 'model') -> dict[str, str]:
-    return {'id': pod_id, 'name': name, 'desiredStatus': 'RUNNING'}
+    return {'id': pod_id, 'name': name, 'status': 'RUNNING'}
 
 
 def _settings(root: Path) -> Settings:
@@ -37,207 +38,243 @@ def _settings(root: Path) -> Settings:
     )
 
 
+def _response(payload: object, status: int = 200) -> MagicMock:
+    response = MagicMock()
+    response.status_code = status
+    response.json.return_value = payload
+    if status >= 400:
+        response.raise_for_status.side_effect = requests.HTTPError(str(status))
+    return response
+
+
+def _page(
+    *pods: dict[str, str], cursor: str | None = None
+) -> dict[str, object]:
+    return {
+        'pods': list(pods),
+        'pagination': {
+            'nextCursor': cursor,
+            'hasNextPage': cursor is not None,
+        },
+    }
+
+
 class TestRunPodContracts(unittest.TestCase):
-    def _response(self, payload: object) -> MagicMock:
-        response = MagicMock()
-        response.json.return_value = payload
-        response.raise_for_status.return_value = None
-        return response
+    def setUp(self) -> None:
+        self.transport = MagicMock()
+        self.client = RunPodClient('test-token', transport=self.transport)
 
-    def test_get_pods_accepts_direct_list_and_empty_list(self) -> None:
-        with patch(
-            'llm_coding.runpod.requests.request',
-            side_effect=[self._response([_pod()]), self._response([])],
-        ):
-            client = RunPodClient('key')
-            self.assertEqual(client.get_pods(), [_pod()])
-            self.assertEqual(client.get_pods(), [])
-
-    def test_get_pods_supports_only_explicit_legacy_envelope(self) -> None:
-        with patch(
-            'llm_coding.runpod.requests.request',
-            return_value=self._response({'data': [_pod()]}),
-        ):
-            self.assertEqual(RunPodClient('key').get_pods(), [_pod()])
-
-    def test_get_pods_rejects_malformed_item_and_wrong_top_level(self) -> None:
-        malformed_payloads: tuple[object, ...] = (
-            [{'id': 'pod-1'}],
-            {'pods': []},
+    def test_create_sends_v2_request_with_explicit_storage(self) -> None:
+        settings = replace(
+            _settings(Path('/tmp')),
+            runpod_container_registry_auth_id='registry-1',
+            runpod_allowed_cuda_versions=('12.9', '13.0'),
         )
-        for payload in malformed_payloads:
-            with (
-                self.subTest(payload=payload),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(payload),
-                ),
-            ):
+        expected: dict[str, object] = {
+            'name': 'model',
+            'image': 'image',
+            'cloud': 'SECURE',
+            'gpu': {
+                'id': 'gpu',
+                'count': 1,
+                'allowedCudaVersions': ['12.9', '13.0'],
+                'minRamPerGpu': 48,
+                'minVcpuCountPerGpu': 8,
+            },
+            'disk': 40,
+            'mounts': {'persistent': {'size': 100, 'path': '/workspace'}},
+            'ports': ['22/tcp'],
+            'env': {'PUBLIC_KEY': 'ssh-ed25519 public'},
+            'registry': 'registry-1',
+        }
+        for volume_id in ('', 'volume-1'):
+            with self.subTest(volume_id=volume_id):
+                config = replace(settings, runpod_network_volume_id=volume_id)
+                if volume_id:
+                    expected['mounts'] = {
+                        'network': [
+                            {'volumeId': volume_id, 'path': '/workspace'}
+                        ]
+                    }
+                self.transport.return_value = _response(
+                    {**_pod(), 'status': 'PROVISIONING'}, 201
+                )
+                pod_id = self.client.create_pod(
+                    pod_create_body(config, 'ssh-ed25519 public')
+                )
+                self.assertEqual(pod_id, 'pod-1')
+                args, kwargs = self.transport.call_args
+                self.assertEqual(
+                    args, ('POST', 'https://api.runpod.io/v2/pods')
+                )
+                self.assertEqual(kwargs['json'], expected)
+                self.assertEqual(
+                    kwargs['headers']['Authorization'], 'Bearer test-token'
+                )
+
+    def test_v2_volume_minimum_applies_only_to_local_disk_creation(
+        self,
+    ) -> None:
+        config = replace(_settings(Path('/tmp')), runpod_volume_gb=9)
+        with self.assertRaisesRegex(ValueError, 'RUNPOD_VOLUME_GB'):
+            pod_create_body(config, 'ssh-ed25519 public')
+
+    def test_pagination_checks_every_page_for_exact_name(self) -> None:
+        self.transport.side_effect = [
+            _response(_page(_pod('other', 'model-old'), cursor='a+/=&')),
+            _response(_page(_pod())),
+        ]
+        self.assertEqual(self.client.find_pod_by_name('model'), _pod())
+        self.assertEqual(
+            self.transport.call_args.args,
+            ('GET', 'https://api.runpod.io/v2/pods?cursor=a%2B%2F%3D%26'),
+        )
+        self.assertEqual(self.transport.call_count, 2)
+
+    def test_duplicate_names_on_different_pages_fail_closed(self) -> None:
+        self.transport.side_effect = [
+            _response(_page(_pod(), cursor='next')),
+            _response(_page(_pod('pod-2'))),
+        ]
+        with self.assertRaisesRegex(ValueError, 'More than one'):
+            self.client.find_pod_by_name('model')
+
+    def test_list_rejects_malformed_pages_and_repeated_cursors(self) -> None:
+        cases = (
+            [_response([])],
+            [_response({'pods': []})],
+            [_response({**_page(), 'pods': [{'id': 'pod-1'}]})],
+            [_response({**_page(), 'pagination': {'hasNextPage': True}})],
+            [_response(_page(cursor='repeat'))] * 2,
+        )
+        for responses in cases:
+            with self.subTest(responses=responses):
+                self.transport.side_effect = responses
                 with self.assertRaises(RunPodProtocolError):
-                    RunPodClient('key').get_pods()
+                    self.client.get_pods()
+
+    def test_empty_page_is_valid(self) -> None:
+        self.transport.return_value = _response(_page())
+        self.assertEqual(self.client.get_pods(), [])
 
     def test_invalid_json_is_not_translated_to_an_empty_result(self) -> None:
-        response = self._response(None)
+        response = _response(None)
         response.json.side_effect = ValueError('bad JSON')
-        with patch(
-            'llm_coding.runpod.requests.request', return_value=response
-        ):
-            with self.assertRaisesRegex(RunPodProtocolError, 'invalid JSON'):
-                RunPodClient('key').get_pods()
+        self.transport.return_value = response
+        with self.assertRaisesRegex(RunPodProtocolError, 'invalid JSON'):
+            self.client.get_pods()
 
-    def test_http_error_remains_distinct_from_protocol_error(self) -> None:
-        response = self._response(None)
-        response.status_code = 503
-        response.text = 'unavailable'
-        response.raise_for_status.side_effect = requests.HTTPError('503')
-        with patch(
-            'llm_coding.runpod.requests.request', return_value=response
+    def test_problem_status_and_redacted_detail_are_reported(self) -> None:
+        for status in (401, 403, 404, 422, 503):
+            with self.subTest(status=status):
+                self.transport.return_value = _response(
+                    {
+                        'title': 'Error',
+                        'status': status,
+                        'detail': 'Unavailable: test-token',
+                    },
+                    status,
+                )
+                with self.assertRaises(RunPodAPIError) as raised:
+                    self.client.get_pod('pod-1')
+                self.assertEqual(raised.exception.status_code, status)
+                self.assertIn('Unavailable: [redacted]', str(raised.exception))
+
+    def test_malformed_404_does_not_authorize_replacement(self) -> None:
+        for payload in ('not found', {'title': 'Not Found', 'status': 404}):
+            with self.subTest(payload=payload):
+                self.transport.return_value = _response(payload, 404)
+                with self.assertRaises(RunPodProtocolError):
+                    self.client.get_pod('pod-1')
+
+    def test_start_and_stop_use_action_endpoint(self) -> None:
+        for action, method, status in (
+            ('start', self.client.start_pod, 'STARTING'),
+            ('stop', self.client.stop_pod, 'EXITED'),
         ):
-            with self.assertRaises(RunPodAPIError) as raised:
-                RunPodClient('key').get_pods()
-        self.assertEqual(raised.exception.status_code, 503)
+            with self.subTest(action=action):
+                self.transport.return_value = _response(
+                    {**_pod(), 'status': status}
+                )
+                method('pod-1')
+                args, kwargs = self.transport.call_args
+                self.assertEqual(
+                    args,
+                    ('POST', 'https://api.runpod.io/v2/pods/pod-1/action'),
+                )
+                self.assertEqual(kwargs['json'], {'action': action})
 
     def test_object_endpoints_validate_their_specific_contracts(self) -> None:
-        client = RunPodClient('key')
-        endpoint_cases: tuple[tuple[Callable[[], object], object], ...] = (
-            (lambda: client.create_pod({}), []),
-            (lambda: client.get_pod('pod-1'), [_pod()]),
-            (lambda: client.start_pod('pod-1'), {}),
-            (lambda: client.stop_pod('pod-1'), {'id': 'another'}),
+        cases: tuple[tuple[Callable[[], object], object, int], ...] = (
+            (lambda: self.client.create_pod({}), [], 201),
+            (lambda: self.client.create_pod({}), _pod(), 202),
+            (lambda: self.client.get_pod('pod-1'), _pod('another'), 200),
+            (lambda: self.client.start_pod('pod-1'), {}, 200),
+            (lambda: self.client.stop_pod('pod-1'), _pod('another'), 200),
+            (lambda: self.client.stop_pod('pod-1'), None, 204),
         )
-        for method, payload in endpoint_cases:
-            with (
-                self.subTest(method=method),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(payload),
-                ),
-            ):
+        for method, payload, status in cases:
+            with self.subTest(method=method, payload=payload, status=status):
+                self.transport.return_value = _response(payload, status)
                 with self.assertRaises(RunPodProtocolError):
                     method()
 
-    def test_ssh_endpoint_waits_for_incomplete_mapping(self) -> None:
-        pending: tuple[object, ...] = (None, {}, {'22': None})
-        for mappings in pending:
-            pod: dict[str, object] = {
-                **_pod(),
-                'publicIp': '203.0.113.1',
-                'portMappings': mappings,
-            }
-            with (
-                self.subTest(port_mappings=mappings),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(pod),
-                ),
-            ):
-                self.assertIsNone(
-                    RunPodClient('key').get_pod_endpoint('pod-1')
-                )
+    def test_waits_for_direct_ssh_even_after_running(self) -> None:
+        proxy = {'host': 'ssh.runpod.io', 'port': 22}
+        for ssh in (None, {}, {'proxy': proxy, 'direct': None}):
+            with self.subTest(ssh=ssh):
+                self.transport.return_value = _response({**_pod(), 'ssh': ssh})
+                self.assertIsNone(self.client.get_pod_endpoint('pod-1'))
 
-    def test_ssh_endpoint_rejects_malformed_port_mappings(self) -> None:
-        malformed: tuple[object, ...] = (
+    def test_ssh_endpoint_uses_address_components_only(self) -> None:
+        direct = {
+            'host': '203.0.113.1',
+            'port': 22022,
+            'username': 'root',
+            'command': 'ssh -o StrictHostKeyChecking=no root@203.0.113.1',
+        }
+        self.transport.return_value = _response(
+            {**_pod(), 'ssh': {'direct': direct}}
+        )
+        endpoint = self.client.get_pod_endpoint('pod-1', timeout=1.5)
+        assert endpoint is not None
+        self.assertEqual(
+            (endpoint.host, endpoint.port), ('203.0.113.1', 22022)
+        )
+        self.assertEqual(self.transport.call_args.kwargs['timeout'], 1.5)
+
+    def test_ssh_endpoint_rejects_malformed_metadata(self) -> None:
+        for ssh in (
             [],
-            '22',
-            {'22': []},
-            {'22': '22022'},
-            {'22': True},
-        )
-        for mappings in malformed:
-            pod: dict[str, object] = {
-                **_pod(),
-                'publicIp': '203.0.113.1',
-            }
-            pod['portMappings'] = mappings
-            with (
-                self.subTest(port_mappings=mappings),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(pod),
-                ),
-                self.assertRaises(RunPodProtocolError),
-            ):
-                RunPodClient('key').get_pod_endpoint('pod-1')
-
-    def test_ssh_endpoint_waits_for_missing_ip_when_running(self) -> None:
-        pod: dict[str, object] = {
-            **_pod(),
-            'publicIp': None,
-            'portMappings': {'22': 22022},
-        }
-        with patch(
-            'llm_coding.runpod.requests.request',
-            return_value=self._response(pod),
-        ):
-            self.assertIsNone(RunPodClient('key').get_pod_endpoint('pod-1'))
-
-    def test_ssh_endpoint_fails_when_pod_stops_while_pending(self) -> None:
-        pod: dict[str, object] = {
-            **_pod(),
-            'desiredStatus': 'EXITED',
-            'publicIp': '',
-            'portMappings': None,
-        }
-        with (
-            patch(
-                'llm_coding.runpod.requests.request',
-                return_value=self._response(pod),
+            {'direct': []},
+            {'direct': {}},
+            *(
+                {'direct': {'host': host, 'port': 22022}}
+                for host in ('', [], True, '-options', 'host\nother')
             ),
-            self.assertRaisesRegex(
-                RunPodPodStoppedError,
-                'pod-1 exited before it exposed SSH',
+            *(
+                {'direct': {'host': '203.0.113.1', 'port': port}}
+                for port in (None, '22022', True, 0, 65536, -1)
             ),
         ):
-            RunPodClient('key').get_pod_endpoint('pod-1')
+            with self.subTest(ssh=ssh):
+                self.transport.return_value = _response({**_pod(), 'ssh': ssh})
+                with self.assertRaises(RunPodProtocolError):
+                    self.client.get_pod_endpoint('pod-1')
 
-    def test_runtime_explains_stopped_pod_before_ssh_is_available(
-        self,
-    ) -> None:
-        client = MagicMock()
-        client.get_pod_endpoint.side_effect = RunPodPodStoppedError(
-            'RunPod pod pod-1 exited before it exposed SSH'
-        )
-
-        with self.assertRaisesRegex(
-            RuntimeError,
-            'Inspect the Pod activity in the RunPod console',
-        ):
-            runtime._pod_endpoint_or_raise(client, 'pod-1')
-
-    def test_ssh_endpoint_requires_a_non_empty_string_host(self) -> None:
-        invalid_hosts: tuple[object, ...] = ('', [], True)
-        for host in invalid_hosts:
-            pod: dict[str, object] = {
-                **_pod(),
-                'publicIp': host,
-                'portMappings': {'22': 22022},
-            }
-            with (
-                self.subTest(host=host),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(pod),
-                ),
-                self.assertRaises(RunPodProtocolError),
-            ):
-                RunPodClient('key').get_pod_endpoint('pod-1')
-
-    def test_ssh_endpoint_rejects_out_of_range_ports(self) -> None:
-        for port in (0, 65536, -1):
-            pod: dict[str, object] = {
-                **_pod(),
-                'publicIp': '203.0.113.1',
-                'portMappings': {'22': port},
-            }
-            with (
-                self.subTest(port=port),
-                patch(
-                    'llm_coding.runpod.requests.request',
-                    return_value=self._response(pod),
-                ),
-                self.assertRaises(RunPodProtocolError),
-            ):
-                RunPodClient('key').get_pod_endpoint('pod-1')
+    def test_ssh_polling_fails_on_terminal_states(self) -> None:
+        for status in ('EXITED', 'ERROR', 'TERMINATED'):
+            with self.subTest(status=status):
+                self.transport.return_value = _response(
+                    {**_pod(), 'status': status}
+                )
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    'Inspect the Pod activity in the RunPod console',
+                ):
+                    runtime._pod_endpoint_or_raise(
+                        self.client, 'pod-1', timeout=5
+                    )
 
 
 class TestPersistedPodIdentity(unittest.TestCase):
@@ -386,6 +423,97 @@ class TestPersistedPodIdentity(unittest.TestCase):
             ],
         )
 
+    def test_v2_resumes_saved_pod_and_stops_it_with_storage_intact(
+        self,
+    ) -> None:
+        config = replace(
+            _settings(self.manager.state_dir),
+            runpod_network_volume_id='volume-1',
+            served_model_name='test-model',
+            runpod_start_timeout_seconds=8,
+        )
+        self.manager.load_settings.return_value = config
+        (self.manager.state_dir / 'id_ed25519.pub').write_text(
+            'ssh-ed25519 public\n'
+        )
+        self.state.write_pod_id('pod-1')
+        legacy_fingerprint = (
+            'a5f5ca1af67a7348606830601695be679a75b947153b190aba565373a4c8a9b0'
+        )
+        self.state.write_pod_spec(legacy_fingerprint)
+        stopped = {
+            **_pod(),
+            'status': 'EXITED',
+            'mounts': {
+                'network': [{'volumeId': 'volume-1', 'path': '/workspace'}]
+            },
+            'ssh': {'direct': None},
+        }
+        pending = {**stopped, 'status': 'RUNNING'}
+        running = {
+            **pending,
+            'ssh': {'direct': {'host': '203.0.113.1', 'port': 22022}},
+        }
+        transport = MagicMock(
+            side_effect=[
+                _response(stopped),
+                _response({**stopped, 'status': 'STARTING'}),
+                _response(pending),
+                _response(running),
+                _response(running),
+                _response(stopped),
+            ]
+        )
+        client = RunPodClient('test-token', transport=transport)
+        runner = MagicMock(return_value=SimpleNamespace(returncode=0))
+        systemctl = MagicMock(return_value=SimpleNamespace(returncode=0))
+        elapsed = 0.0
+
+        def monotonic() -> float:
+            return elapsed
+
+        def sleep(seconds: float) -> None:
+            nonlocal elapsed
+            elapsed += seconds
+
+        deps = runtime.RuntimeDependencies(
+            run=runner,
+            systemd=SimpleNamespace(run=systemctl),
+            monotonic=monotonic,
+            sleep=sleep,
+        )
+        with (
+            patch.object(runtime, 'ConfigManager', return_value=self.manager),
+            patch.object(runtime, 'ensure_acp_registration'),
+            patch(
+                'llm_coding.runtime.requests.get',
+                return_value=_response({'data': [{'id': 'test-model'}]}),
+            ),
+        ):
+            runtime.up(deps, provider=client)
+            runtime.down(deps, provider=client)
+
+        self.assertEqual(self.state.read_pod_id(), 'pod-1')
+        self.assertEqual(self.state.read_pod_spec(), legacy_fingerprint)
+        base = 'https://api.runpod.io/v2/pods/pod-1'
+        self.assertEqual(
+            [request.args for request in transport.call_args_list],
+            [
+                ('GET', base),
+                ('POST', base + '/action'),
+                ('GET', base),
+                ('GET', base),
+                ('GET', base),
+                ('POST', base + '/action'),
+            ],
+        )
+        self.assertEqual(
+            [request.kwargs['json'] for request in transport.call_args_list],
+            [None, {'action': 'start'}, None, None, None, {'action': 'stop'}],
+        )
+        self.assertEqual(transport.call_args_list[3].kwargs['timeout'], 3)
+        self.assertEqual(elapsed, 5)
+
     def test_down_stops_persisted_pod_and_retains_identity(self) -> None:
         self.state.write_pod_id('pod-1')
         self.manager.load_settings.return_value = _settings(
@@ -440,8 +568,6 @@ class TestPersistedPodIdentity(unittest.TestCase):
         self.assertIsNotNone(self.state.read_pod_spec())
 
     def test_host_filter_change_invalidates_pod_identity(self) -> None:
-        from dataclasses import replace
-
         config = _settings(self.manager.state_dir)
         filtered = replace(
             config, runpod_allowed_cuda_versions=('12.9', '13.0')
@@ -466,6 +592,25 @@ class TestPersistedPodIdentity(unittest.TestCase):
             'created',
         )
         client.find_pod_by_name.assert_called_once_with('model')
+
+    def test_lost_create_response_reconciles_using_all_v2_pages(self) -> None:
+        transport = MagicMock(
+            side_effect=[
+                requests.ConnectionError('connection reset'),
+                _response(_page(_pod('other', 'model-old'), cursor='next')),
+                _response(_page(_pod('created'))),
+            ]
+        )
+        pod_id = runtime._create_or_reconcile_pod(
+            RunPodClient('test-token', transport=transport),
+            _settings(self.manager.state_dir),
+            'ssh-ed25519 public',
+        )
+        self.assertEqual(pod_id, 'created')
+        self.assertEqual(
+            [request.args[0] for request in transport.call_args_list],
+            ['POST', 'GET', 'GET'],
+        )
 
     def test_failed_create_without_pod_preserves_capacity_error(self) -> None:
         client = MagicMock()

@@ -32,6 +32,7 @@ from .runpod import (
     RunPodClient,
     RunPodEndpoint,
     RunPodPodStoppedError,
+    RunPodProtocolError,
     pod_create_body,
 )
 from .ssh import command as ssh_command
@@ -56,11 +57,15 @@ from .systemd import ensure_socket as systemd_ensure_socket
 from .systemd import install as systemd_install
 from .vllm import VLLMProtocolError, VLLMStatusError, response_model_ids
 
+STOPPABLE_POD_STATES = {'PROVISIONING', 'STARTING', 'RUNNING'}
+
 
 class PodProvider(Protocol):
     def find_pod_by_name(self, name: str) -> dict[str, Any] | None: ...
     def get_pod(self, pod_id: str) -> dict[str, Any]: ...
-    def get_pod_endpoint(self, pod_id: str) -> RunPodEndpoint | None: ...
+    def get_pod_endpoint(
+        self, pod_id: str, *, timeout: float = 120
+    ) -> RunPodEndpoint | None: ...
     def create_pod(self, pod_config: dict[str, Any]) -> str: ...
     def start_pod(self, pod_id: str) -> None: ...
     def stop_pod(self, pod_id: str) -> None: ...
@@ -144,11 +149,11 @@ def _lock_timeout_seconds(config: Settings) -> int:
 
 
 def _pod_endpoint_or_raise(
-    client: PodProvider, pod_id: str
+    client: PodProvider, pod_id: str, *, timeout: float
 ) -> RunPodEndpoint | None:
     """Return a pending endpoint unless the Pod has stopped permanently."""
     try:
-        return client.get_pod_endpoint(pod_id)
+        return client.get_pod_endpoint(pod_id, timeout=min(120, timeout))
     except RunPodPodStoppedError as exc:
         raise RuntimeError(
             f'{exc}. Inspect the Pod activity in the RunPod console, then '
@@ -238,7 +243,7 @@ def _start_pod_or_raise(
         ) from None
 
 
-def _is_capacity_error(exc: RuntimeError) -> bool:
+def _is_capacity_error(exc: Exception) -> bool:
     """Return whether a provider failure specifically reports GPU capacity."""
     message = str(exc).lower()
     return (
@@ -257,7 +262,7 @@ def _create_pod_or_raise(
         _raise_create_pod_error(exc)
 
 
-def _raise_create_pod_error(exc: RunPodAPIError) -> NoReturn:
+def _raise_create_pod_error(exc: Exception) -> NoReturn:
     if _is_capacity_error(exc):
         raise RuntimeError(
             'RunPod could not create a pod: no instances are currently '
@@ -274,7 +279,13 @@ def _create_or_reconcile_pod(
     """Recover a Pod visible after an unsuccessful initial create response."""
     try:
         return client.create_pod(pod_create_body(config, public_key))
-    except RunPodAPIError as exc:
+    except (
+        RunPodAPIError,
+        RunPodProtocolError,
+        requests.RequestException,
+    ) as exc:
+        if isinstance(exc, RunPodAPIError) and exc.status_code < 500:
+            _raise_create_pod_error(exc)
         pod = client.find_pod_by_name(config.runpod_pod_name)
         if pod is not None:
             return str(pod['id'])
@@ -319,7 +330,7 @@ def _replace_pod(
 ) -> str:
     """Stop an incompatible Pod and select a replacement after creation."""
     old_id = str(pod['id'])
-    if pod.get('desiredStatus') == 'RUNNING':
+    if pod.get('status') in STOPPABLE_POD_STATES:
         client.stop_pod(old_id)
     new_id = _create_pod_or_raise(client, config, public_key)
     forget_endpoint_for_replacement(state.directory, old_id, run)
@@ -448,11 +459,11 @@ def up(
                     state, client, pod, config, public_key, deps.run
                 )
                 pod = None
-            if pod is not None and pod.get('desiredStatus') == 'TERMINATED':
+            if pod is not None and pod.get('status') == 'TERMINATED':
                 raise RuntimeError(
                     f'RunPod {pod_id} is TERMINATED; delete it or change RUNPOD_POD_NAME'  # noqa: E501
                 )
-            if pod is not None and pod.get('desiredStatus') == 'EXITED':
+            if pod is not None and pod.get('status') in {'EXITED', 'ERROR'}:
                 state.set_activation_status('Starting the stopped RunPod pod')
                 _start_pod_or_raise(client, pod_id, config)
         _forget_endpoint_after_confirmed_replacement(
@@ -462,12 +473,14 @@ def up(
         host: str | None = None
         port: int | None = None
         state.set_activation_status('Waiting for RunPod to expose SSH')
-        while deps.monotonic() < deadline:
-            pod_endpoint = _pod_endpoint_or_raise(client, pod_id)
-            if pod_endpoint is not None:
+        while (remaining := deadline - deps.monotonic()) > 0:
+            pod_endpoint = _pod_endpoint_or_raise(
+                client, pod_id, timeout=remaining
+            )
+            if pod_endpoint is not None and deps.monotonic() < deadline:
                 host, port = pod_endpoint.host, pod_endpoint.port
                 break
-            deps.sleep(5)
+            deps.sleep(max(0, min(5, deadline - deps.monotonic())))
         if not host or not port:
             raise RuntimeError('RunPod did not expose SSH before timeout')
         prepare_endpoint(
@@ -489,7 +502,12 @@ def up(
                     'SSH host key mismatch at unchanged endpoint '
                     f'[{host}]:{port}; refusing automatic recovery'
                 )
-            pod_endpoint = _pod_endpoint_or_raise(client, pod_id)
+            remaining = deadline - deps.monotonic()
+            if remaining <= 0:
+                continue
+            pod_endpoint = _pod_endpoint_or_raise(
+                client, pod_id, timeout=remaining
+            )
             if pod_endpoint is not None and (
                 pod_endpoint.host,
                 pod_endpoint.port,
@@ -505,7 +523,7 @@ def up(
                 )
                 host, port = new_host, new_port
                 ssh = ssh_command(config, manager.state_dir, host, port)
-            deps.sleep(5)
+            deps.sleep(max(0, min(5, deadline - deps.monotonic())))
         else:
             raise RuntimeError('SSH did not become available before timeout')
         state.set_activation_status(
@@ -596,7 +614,7 @@ def down(
         try:
             client = provider or RunPodClient(config.runpod_api_key)
             pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
-            if pod and pod.get('desiredStatus') == 'RUNNING':
+            if pod and pod.get('status') in STOPPABLE_POD_STATES:
                 client.stop_pod(str(pod['id']))
         except (requests.RequestException, RuntimeError, ValueError) as exc:
             errors.append(

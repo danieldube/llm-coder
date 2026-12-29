@@ -8,7 +8,6 @@ from typing import Any, Protocol
 
 class HTTPResponse(Protocol):
     status_code: int
-    text: str
 
     def raise_for_status(self) -> None: ...
     def json(self) -> Any: ...
@@ -22,7 +21,7 @@ class HTTPTransport(Protocol):
         *,
         headers: dict[str, str],
         json: dict[str, Any] | None,
-        timeout: int,
+        timeout: float,
     ) -> HTTPResponse: ...
 
 

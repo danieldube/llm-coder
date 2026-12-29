@@ -15,7 +15,7 @@ flowchart TD
 ```
 
 OpenCode owns local file, shell, build, and test operations. The Python
-controller manages one non-interruptible GPU Pod through the RunPod REST API,
+controller manages one non-interruptible GPU Pod through RunPod REST API v2,
 then connects as `root` over its public TCP SSH endpoint. Only `22/tcp` is
 requested in the Pod definition. Model requests travel through SSH; lifecycle
 requests use the RunPod HTTPS API.
@@ -59,16 +59,18 @@ active proxy whose tunnel no longer responds.
 Pod selection uses `runtime.pod-id` first. A persisted Pod specification
 fingerprint must match the selected internal model contract; otherwise startup
 stops the old Pod and creates a replacement without deleting the old Pod or
-storage. Only a missing selection or a
-provider 404 permits exact-name adoption; multiple matches fail. A new Pod is
-created only by startup when no match exists. If creation reports an API error
-but a unique Pod with the configured name has appeared, startup saves its ID
-and specification and continues. An adopted Pod without a saved specification
+storage. REST v2 uses the same settings fingerprint as REST v1. A missing
+selection or a valid provider 404 problem response permits exact-name
+adoption after scanning every list page. Multiple matches fail. Startup creates
+a Pod only when no match exists. If the create result is ambiguous and a unique
+Pod with the configured name has appeared, startup saves its ID and
+specification and continues. An adopted Pod without a saved specification
 requires manual verification before startup can replace it. Shutdown uses the
 same selection logic and can adopt a named Pod; status never adopts or replaces
 a selection.
 A live persisted ID takes precedence over changes to `RUNPOD_POD_NAME`.
 
+Endpoint discovery waits for `RUNNING` and an assigned `ssh.direct` address.
 The SSH endpoint is bound to the selected Pod ID in local state. Stable
 endpoints retain their host key. A provider-confirmed endpoint change for the
 same Pod removes only the obsolete address from `known_hosts`. A changed Pod

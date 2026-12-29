@@ -57,16 +57,15 @@ class TestArchitectureBoundaries(unittest.TestCase):
         source = _source(cli)
         self.assertNotIn('fcntl.flock', source)
         self.assertNotIn('StrictHostKeyChecking=', source)
-        self.assertNotIn("'gpuTypePriority':", source)
+        self.assertNotIn('pod_create_body', source)
         for service in ('ensure_socket', 'runtime_down', 'runtime_install'):
             self.assertIn(f'{service}(', source)
 
     def test_operational_implementations_have_focused_owners(self) -> None:
-        self.assertIn("'gpuTypePriority':", _source(runpod))
+        self.assertIn('pod_create_body', _definitions(runpod))
         self.assertIn('StrictHostKeyChecking=', _source(ssh))
         self.assertIn('def render_units(', _source(systemd))
         self.assertIn('def ensure_acp_registration(', _source(opencode))
-        self.assertNotIn("'gpuTypePriority':", _source(runtime))
         self.assertNotIn('StrictHostKeyChecking=', _source(runtime))
 
     def test_core_is_only_a_compatibility_facade(self) -> None:

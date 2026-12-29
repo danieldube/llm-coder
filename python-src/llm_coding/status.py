@@ -68,7 +68,7 @@ def _pod_status(pod: dict[str, Any]) -> ProviderStatus:
         gpu = str(gpu_value.get('displayName') or gpu_value.get('id') or '')
     return ProviderStatus(
         ProviderState.AVAILABLE,
-        lifecycle=str(pod['desiredStatus']),
+        lifecycle=str(pod['status']),
         pod_id=str(pod['id']),
         gpu=gpu,
     )

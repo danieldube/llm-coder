@@ -159,9 +159,9 @@ class TestConfigValidation(unittest.TestCase):
             'sha256:e5899e0f548aaf2a5c9bab129fe4ded0855c39517214fd99e6e3ff839ab378db',
         )
         body = pod_create_body(settings, 'ssh-ed25519 public')
-        self.assertEqual(body['gpuTypeIds'], ['NVIDIA H200'])
-        self.assertEqual(body['gpuCount'], 1)
-        self.assertEqual(body['allowedCudaVersions'], ['12.9', '13.0'])
+        self.assertEqual(body['gpu']['id'], 'NVIDIA H200')
+        self.assertEqual(body['gpu']['count'], 1)
+        self.assertEqual(body['gpu']['allowedCudaVersions'], ['12.9', '13.0'])
         self.assertEqual(body['ports'], ['22/tcp'])
         self.assertEqual(body['env'], {'PUBLIC_KEY': 'ssh-ed25519 public'})
 
