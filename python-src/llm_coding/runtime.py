@@ -48,6 +48,7 @@ from .state import (
     ACTIVATION_FAILURE_FILE,
     ACTIVATION_STATUS_FILE,
     FileStateStore,
+    atomic_write_private,
     lifecycle_lock,
 )
 from .systemd import Systemd
@@ -171,12 +172,13 @@ def install(dependencies: RuntimeDependencies | None = None) -> None:
         manager.state_dir, 'install', 30, deps.monotonic, deps.sleep
     ):
         for destination, template in (
-            (manager.config_file, 'config/config.env.example'),
-            (manager.secrets_file, 'config/secrets.env.example'),
+            (manager.config_file, 'config.env.example'),
+            (manager.secrets_file, 'secrets.env.example'),
         ):
             if not destination.exists():
-                destination.write_text(_asset_text(template))
-                destination.chmod(0o600)
+                atomic_write_private(
+                    destination, _asset_text('config', template)
+                )
         config = manager.load_settings()
         key = config.runpod_ssh_key
         public_key = public_key_path(key)

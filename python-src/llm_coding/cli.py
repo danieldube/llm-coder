@@ -228,6 +228,11 @@ def llm_install() -> None:
     """Install configuration and user-level systemd integration."""
     try:
         runtime_install()
+    except ConfigurationError as exc:
+        raise click.ClickException(
+            f'{exc}\nUpdate config.env and secrets.env in '
+            f'{ConfigManager().config_dir} and run llm-install again.'
+        ) from None
     except (OSError, RuntimeError, requests.RequestException) as exc:
         raise click.ClickException(str(exc)) from None
 
