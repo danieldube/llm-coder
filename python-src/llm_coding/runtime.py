@@ -278,6 +278,8 @@ def _recover_pod_selection(
     client: PodProvider,
     pending: Path,
     run: CommandRunner,
+    *,
+    shutdown_errors: list[str] | None = None,
 ) -> dict[str, Any]:
     try:
         intent = json.loads(pending.read_text(encoding='utf-8'))
@@ -310,7 +312,18 @@ def _recover_pod_selection(
         raise _unresolved_create(pending) from exc
     if pod['id'] != pod_id or pod['name'] != intent.get('name'):
         raise _unresolved_create(pending)
-    _finish_pod_selection(state, pending, pod_id, fingerprint, replacing, run)
+    try:
+        _finish_pod_selection(
+            state, pending, pod_id, fingerprint, replacing, run
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        if shutdown_errors is None:
+            raise
+        # Shutdown can stop a verified Pod despite local repair. See ADR 0014.
+        shutdown_errors.append(
+            f'could not repair local selection for RunPod Pod {pod_id} '
+            f'({exc}). Retry recovery with {pending}.'
+        )
     return pod
 
 
@@ -418,9 +431,13 @@ def _select_pod(
     client: PodProvider,
     name: str,
     run: CommandRunner = run_command,
+    *,
+    shutdown_errors: list[str] | None = None,
 ) -> dict[str, Any] | None:
     if (pending := pending_pod_create(state.directory)) is not None:
-        return _recover_pod_selection(state, client, pending, run)
+        return _recover_pod_selection(
+            state, client, pending, run, shutdown_errors=shutdown_errors
+        )
     persisted_id = state.read_pod_id()
     bound_id = endpoint_pod_id(state.directory)
     if bound_id is not None and bound_id != persisted_id:
@@ -687,7 +704,13 @@ def down(
             errors.append(f'could not stop the SSH tunnel ({exc})')
         try:
             client = provider or RunPodClient(config.runpod_api_key)
-            pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
+            pod = _select_pod(
+                state,
+                client,
+                config.runpod_pod_name,
+                deps.run,
+                shutdown_errors=errors,
+            )
             if pod is not None:
                 _stop_selected_pod(client, pod)
         except (

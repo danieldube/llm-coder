@@ -646,6 +646,45 @@ class TestPersistedPodIdentity(unittest.TestCase):
         client.create_pod.assert_called_once()
         client.find_pod_by_name.assert_not_called()
 
+    def test_shutdown_stops_replacement_when_selection_repair_fails(
+        self,
+    ) -> None:
+        config = _settings(self.manager.state_dir)
+        self.manager.load_settings.return_value = config
+        self.state.write_pod_id('old')
+        self.state.write_pod_spec('old-specification')
+        client = MagicMock()
+        client.create_pod.return_value = 'created'
+        client.get_pod.return_value = _pod('created', config.runpod_pod_name)
+        runner = MagicMock(return_value=SimpleNamespace(returncode=0))
+        marker = self.state.directory / 'runtime.pod-create-pending'
+        with (
+            patch.object(runtime, 'ConfigManager', return_value=self.manager),
+            patch.object(
+                FileStateStore,
+                'write_pod_spec',
+                side_effect=OSError('disk error'),
+            ) as write_spec,
+        ):
+            with self.assertRaisesRegex(OSError, 'disk error'):
+                runtime._replace_pod(
+                    self.state, client, _pod('old'), config, 'public', runner
+                )
+            intent = marker.read_bytes()
+            client.stop_pod.reset_mock()
+            write_spec.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, 'disk error') as error:
+                runtime.down(runtime.RuntimeDependencies(run=runner), client)
+            client.stop_pod.assert_called_once_with('created')
+            self.assertIn('could not repair', str(error.exception))
+            write_spec.assert_called_once()
+        client.get_pod.assert_called_once_with('created')
+        client.create_pod.assert_called_once()
+        client.find_pod_by_name.assert_not_called()
+        self.assertEqual(marker.read_bytes(), intent)
+        self.assertEqual(self.state.read_pod_id(), 'created')
+        self.assertEqual(self.state.read_pod_spec(), 'old-specification')
+
     def test_invalid_replacement_payload_leaves_old_pod_running(self) -> None:
         client = MagicMock()
         config = replace(_settings(self.manager.state_dir), runpod_volume_gb=9)

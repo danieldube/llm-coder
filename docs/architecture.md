@@ -72,7 +72,9 @@ a Pod may remain allocated. Before either an initial or replacement create,
 the controller persists a pending marker. After a successful create, it records
 the returned ID before changing local selection. Startup and shutdown can
 verify that Pod and finish a partial selection write. An ambiguous create
-still requires operator recovery. See
+still requires operator recovery. If verification succeeds but the local
+repair fails, shutdown can still stop the Pod when RunPod advertises
+`stop`. It retains the marker and reports incomplete cleanup. See
 [Pod recovery](configuration.md#pod-recovery).
 
 Endpoint discovery waits for `RUNNING` and an assigned `ssh.direct` address.

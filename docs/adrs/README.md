@@ -56,3 +56,4 @@ Add records here as new design decisions are made.
 - [0011 Apply the remaining startup budget to each SSH probe](0011-bound-ssh-readiness-probe.md)
 - [0012 Recover the confirmed Pod selection from the pending marker](0012-recover-confirmed-pod-selection.md)
 - [0013 Report pending Pod creation in status](0013-report-pending-pod-creation.md)
+- [0014 Stop the verified Pod when selection repair fails](0014-stop-verified-pod-during-repair-failure.md)

@@ -157,6 +157,9 @@ contains the ID returned by RunPod and the requested fingerprint, startup and
 shutdown can verify that ID and name in RunPod and finish saving the selection.
 The controller clears the marker after saving and verifying both the ID and
 fingerprint. If lookup fails, restore access to the original account and retry.
+If local repair fails after verification, shutdown still attempts an advertised
+`stop`, keeps the marker, and reports the repair error. Correct the local state
+error and retry to finish recovery.
 
 For a marker without a confirmed ID or fingerprint, check the create outcome
 in the original account. A name match alone cannot establish the outcome.
