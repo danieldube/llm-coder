@@ -144,10 +144,9 @@ replacement with mode 0600. Directory modes and `runtime.env` depend on the
 user's umask. Activation diagnostics are best-effort and are not a durable
 audit log.
 
-ACP registration locks and writes `~/.jetbrains/acp.json`, preserves other agent
-entries, and updates the shared `default_mcp_settings`. IDEA MCP defaults to
-enabled; custom MCP defaults to disabled. These defaults can affect other ACP
-agents.
+ACP registration locks and writes `~/.jetbrains/acp.json` for Air. It stores MCP
+settings on the registered agent entry. IDE MCP defaults to enabled and custom
+MCP defaults to disabled for that agent.
 OpenCode configuration is regenerated on wrapper launch and successful
 `llm-up`; edit the templates or settings instead of generated files.
 

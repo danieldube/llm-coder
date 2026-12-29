@@ -42,8 +42,10 @@ def _fsync_directory(directory: Path) -> None:
         os.close(descriptor)
 
 
-def atomic_write_private(destination: Path, content: str) -> None:
-    """Atomically replace a file with durable, owner-only UTF-8 content."""
+def atomic_write_private(
+    destination: Path, content: str, *, create_only: bool = False
+) -> None:
+    """Atomically publish private UTF-8 content, with optional replacement."""
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f'.{destination.name}.',
         suffix='.tmp',
@@ -62,7 +64,11 @@ def atomic_write_private(destination: Path, content: str) -> None:
         os.fsync(descriptor)
         os.close(descriptor)
         descriptor = -1
-        os.replace(temporary, destination)
+        if create_only:
+            os.link(temporary, destination)
+            temporary.unlink()
+        else:
+            os.replace(temporary, destination)
         _fsync_directory(destination.parent)
     except BaseException:
         if descriptor >= 0:

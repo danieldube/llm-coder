@@ -330,7 +330,7 @@ class ConfigManager:
     def ensure_directories(self) -> None:
         """Create private application directories."""
         for directory in (self.config_dir, self.state_dir, self.install_dir):
-            directory.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def load_settings(self) -> Settings:
         """Load configuration without introducing filesystem side effects."""

@@ -16,9 +16,11 @@ are case-insensitive.
 Validation aggregates missing values, invalid types, and range errors without
 printing secret values. It does not check image availability, CUDA
 compatibility, file permissions, or credentials against RunPod. `llm-install`
-creates directories before validation, but its current template copy call is
-invalid; use the bootstrap commands in the README when either configuration
-file is missing. Other runtime operations load settings before their lifecycle
+atomically creates missing configuration files from the packaged examples with
+mode 0600 before validating settings. It preserves existing paths, including
+symbolic links. If a link target is unavailable, restore the target and rerun
+`llm-install`. If settings validation fails, edit the reported files and rerun
+`llm-install`. Other runtime operations load settings before their lifecycle
 side effects.
 
 Use configuration files for durable settings. Generated units do not embed
@@ -108,8 +110,8 @@ kernels work; real-GPU inference qualification remains required.
 | `VLLM_START_TIMEOUT_SECONDS` | `1800` | 1–86400; remote health polling |
 | `LIFECYCLE_LOCK_TIMEOUT_SECONDS` | `30` | 1–300; full installation always uses 30 seconds |
 | `JETBRAINS_AGENT_NAME` | `OpenCode RunPod` | ACP entry name |
-| `ENABLE_IDEA_MCP` | `true` | Shared JetBrains `use_idea_mcp` default |
-| `ENABLE_CUSTOM_MCP` | `false` | Shared JetBrains `use_custom_mcp` default |
+| `ENABLE_IDEA_MCP` | `true` | Expose JetBrains IDE tools to this ACP agent |
+| `ENABLE_CUSTOM_MCP` | `false` | Expose configured custom MCP servers to this ACP agent |
 
 `OPENCODE_VERSION` must be a reviewed release in `opencode.py` for a new
 download. An existing binary reporting that version is reused without hashing.
@@ -136,8 +138,9 @@ configuration in RunPod before treating it as the current deployment.
 
 Changing `JETBRAINS_AGENT_NAME` creates a new entry without removing the old
 name. Remove the old integration before renaming if it should not remain.
-ACP registration updates global MCP defaults as well as the named agent;
-removal does not restore earlier MCP defaults.
+ACP registration stores MCP settings on the named agent. If an earlier
+installation set shared `default_mcp_settings` entries, review those values
+in `~/.jetbrains/acp.json` before changing the defaults for other agents.
 
 ## Removal
 

@@ -25,10 +25,10 @@ rebuild the GPU image, rehash release binaries, or run live inference.
   `OPENCODE_CONFIG` participates in configuration merging; it does not exclude
   project configuration.
 - [OpenCode ACP](https://opencode.ai/docs/acp): the `opencode acp` stdio server.
-- [JetBrains ACP](https://www.jetbrains.com/help/ai-assistant/acp.html):
-  `agent_servers` and shared `default_mcp_settings` in `~/.jetbrains/acp.json`.
-  This project explicitly enables IDEA MCP, unlike JetBrains' documented
-  default of `false`.
+- [Custom ACP agents in Air](https://www.jetbrains.com/help/air/air-in-ides-manage-agents.html#add-a-custom-acp-agent):
+  `agent_servers` and per-agent MCP settings in `~/.jetbrains/acp.json`.
+- [Agents in CLion](https://www.jetbrains.com/help/clion/agents-in-clion.html):
+  selecting agents in Air and starting an agent session.
 - [OpenCode v1.18.14](https://github.com/anomalyco/opencode/releases/tag/v1.18.14):
   configured release. Reviewed artifact names and SHA-256 values are maintained
   in `python-src/llm_coding/opencode.py`; link availability does not verify hashes.

@@ -552,12 +552,30 @@ class FocusedModuleTests(unittest.TestCase):
             home = Path(temporary)
             path = home / '.jetbrains/acp.json'
             path.parent.mkdir()
-            path.write_text(json.dumps({'agent_servers': {'keep': {}}}))
+            defaults = {'use_idea_mcp': True, 'use_custom_mcp': False}
+            existing_agent = {'command': '/example/keep', 'use_idea_mcp': True}
+            path.write_text(
+                json.dumps(
+                    {
+                        'default_mcp_settings': defaults,
+                        'agent_servers': {'keep': existing_agent},
+                    }
+                )
+            )
+            config = replace(
+                settings(home), enable_idea_mcp=False, enable_custom_mcp=True
+            )
             with patch('llm_coding.opencode.Path.home', return_value=home):
-                ensure_acp_registration(settings(home))
+                ensure_acp_registration(config)
             result = json.loads(path.read_text())
-        self.assertIn('keep', result['agent_servers'])
-        self.assertIn('OpenCode RunPod', result['agent_servers'])
+        self.assertEqual(result['default_mcp_settings'], defaults)
+        self.assertEqual(result['agent_servers']['keep'], existing_agent)
+        agent = result['agent_servers']['OpenCode RunPod']
+        self.assertEqual(agent['args'], ['acp'])
+        self.assertEqual(Path(agent['command']).name, 'opencode-runpod')
+        self.assertTrue(Path(agent['command']).is_absolute())
+        self.assertIs(agent['use_idea_mcp'], False)
+        self.assertIs(agent['use_custom_mcp'], True)
 
     def test_acp_registration_failure_preserves_file_and_cleans_temporary(
         self,

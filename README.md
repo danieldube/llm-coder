@@ -19,22 +19,10 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Prepare configuration before running `llm-install`. The current installer
-cannot copy missing templates because its packaged-resource call is invalid.
-These commands avoid that bootstrap defect and preserve existing files:
-
-```bash
-llm_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/llm-coding"
-install -d -m 0700 "$llm_config_dir"
-for name in config secrets; do
-  if [ ! -e "$llm_config_dir/$name.env" ]; then
-    install -m 0600 "python-src/llm_coding/assets/config/$name.env.example" \
-      "$llm_config_dir/$name.env"
-  fi
-done
-```
-
-Edit `config.env` and `secrets.env` in that directory:
+Run `llm-install` to create missing configuration files in
+`${XDG_CONFIG_HOME:-$HOME/.config}/llm-coding`. On a fresh setup, it writes
+the examples and reports the required settings. Edit
+`config.env` and `secrets.env` in the reported directory:
 
 - Set `RUNPOD_API_KEY` in `secrets.env`; do not export it to the agent.
 - Set `RUNPOD_IMAGE_REPOSITORY` to the repository containing the published
@@ -56,8 +44,10 @@ llm-doctor --activate
 
 Installation creates a dedicated SSH key if absent, installs the pinned
 OpenCode executable, registers the JetBrains ACP agent, and enables the socket.
-Activation creates or resumes a Pod. In JetBrains AI Assistant, select
-`OpenCode RunPod`; for terminal use, run `opencode-runpod` in a trusted checkout.
+Activation creates or resumes a Pod. For CLion, restart the IDE after
+installation, then select `OpenCode RunPod` from the agent picker in Air's
+**Agent Sessions** tool window. For terminal use, run `opencode-runpod` in a
+trusted checkout.
 Keep `.venv` at its installed path: generated units and ACP registration use
 absolute executable paths. Read [SECURITY.md](SECURITY.md) before use.
 

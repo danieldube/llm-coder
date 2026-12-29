@@ -136,20 +136,19 @@ def ensure_acp_registration(config: Settings) -> None:
                     f'JetBrains ACP configuration at {path} must be a JSON '
                     'object'
                 )
-            defaults = acp.setdefault('default_mcp_settings', {})
             servers = acp.setdefault('agent_servers', {})
-            if not isinstance(defaults, dict) or not isinstance(servers, dict):
+            if not isinstance(servers, dict):
                 raise RuntimeError(
                     f'JetBrains ACP configuration at {path} has invalid '
-                    'sections'
+                    'agent_servers'
                 )
-            defaults['use_idea_mcp'] = config.enable_idea_mcp
-            defaults['use_custom_mcp'] = config.enable_custom_mcp
             servers[config.jetbrains_agent_name] = {
                 'command': str(
                     Path(sys.argv[0]).resolve().parent / 'opencode-runpod'
                 ),
                 'args': ['acp'],
+                'use_idea_mcp': config.enable_idea_mcp,
+                'use_custom_mcp': config.enable_custom_mcp,
             }
             _write_acp_configuration(path, acp)
     except json.JSONDecodeError as exc:
