@@ -31,10 +31,35 @@ Qualify L40S with `qwen3-coder-30b-a3b-fp8` and H200 with
 qualify another.
 
 Qualify `muse-glimmer-1.5-nvfp4` on one RTX PRO 4500 Blackwell using its
-separate CUDA 13.0 image. Record driver 580 or newer, the 131,072-token context,
-and DFlash2 startup. Check the expected model, chat, and tool calls through
-`llm-doctor --activate`, then confirm the Pod stops and resumes with the same
-volume. Check the software versions against the Muse image’s CUDA 13.0 base.
+separate CUDA 13.0 image. Record the image digest, GPU, driver (580 or newer),
+software versions, and successful DFlash2 startup. Check the software versions
+against the Muse image’s CUDA 13.0 base.
+
+1. Run `llm-doctor --activate` to verify model identity and the short,
+   non-streaming chat and tool probes.
+2. Launch `opencode-runpod` in a trusted scratch directory with the Muse
+   profile selected. Ask a short question in a fresh session and confirm that
+   the answer appears incrementally and completes. Create `probe.txt` with
+   a unique synthetic value. In a separate prompt, ask OpenCode to read that
+   file using its Read tool and quote the value. Confirm that the tool call
+   targets the file, the tool returns the value, and the final streamed
+   answer includes it. Run both probes with the default `high` reasoning and
+   repeat in a fresh session with the `xhigh` variant. Record the results
+   for each variant, including any client, parser, or stream error.
+3. Use the same Pod and the configured localhost proxy to verify the server
+   limit. Prepare a synthetic chat prompt with a unique marker near the start
+   and an instruction at the end to return it. Count the rendered chat
+   tokens with vLLM's `POST /tokenize` using the served model and chat
+   messages. Adjust the filler to target 130,816 prompt tokens, including
+   chat-template overhead, leaving 256 tokens for output. Send those
+   messages to `POST /v1/chat/completions` with `stream: false`,
+   `reasoning_effort: "high"`, and `max_tokens: 256`, without truncation.
+   Verify that the response returns the marker, finishes normally,
+   and reports `usage.prompt_tokens` near the target and
+   `usage.total_tokens` at or below 131,072. Record the actual counts and
+   completion status. This measures the server limit independently of
+   OpenCode's conversation compaction and output reservation.
+4. Confirm the Pod stops and resumes with the same volume.
 
 ## Recorded results
 

@@ -61,3 +61,5 @@ Add records here as new design decisions are made.
 - [0016 Bind Muse Glimmer to the RTX PRO 4500 request](0016-muse-glimmer-placement.md)
 - [0017 Pin the Muse Glimmer DFlash2 drafter](0017-muse-glimmer-dflash.md)
 - [0018 Configure Muse Glimmer reasoning in OpenCode](0018-muse-glimmer-reasoning.md)
+- [0019 Test the Muse launcher in unit CI](0019-test-muse-launcher-in-unit-ci.md)
+- [0020 Qualify Muse OpenCode streaming and GPU context](0020-qualify-muse-client-and-context.md)
