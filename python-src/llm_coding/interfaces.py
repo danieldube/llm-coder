@@ -8,7 +8,6 @@ from typing import Any, Protocol
 
 class HTTPResponse(Protocol):
     status_code: int
-    text: str
 
     def raise_for_status(self) -> None: ...
     def json(self) -> Any: ...
@@ -22,7 +21,7 @@ class HTTPTransport(Protocol):
         *,
         headers: dict[str, str],
         json: dict[str, Any] | None,
-        timeout: int,
+        timeout: float,
     ) -> HTTPResponse: ...
 
 
@@ -37,6 +36,7 @@ class CommandRunner(Protocol):
         capture_output: bool = False,
         input: str | None = None,  # noqa: A002 - match subprocess.run
         diagnostics: bool = False,
+        timeout: float | None = None,
     ) -> CompletedProcess[str]: ...
 
 

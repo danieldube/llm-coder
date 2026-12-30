@@ -13,6 +13,7 @@ def run_command(
     capture_output: bool = False,
     input: str | None = None,  # noqa: A002 - match subprocess.run
     diagnostics: bool = False,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``args`` without exposing command arguments or command output.
 
@@ -27,6 +28,7 @@ def run_command(
             capture_output=capture_output,
             input=input,
             text=True,
+            timeout=timeout,
         )
     except subprocess.CalledProcessError as exc:
         if diagnostics:

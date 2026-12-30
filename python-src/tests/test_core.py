@@ -26,7 +26,7 @@ from llm_coding.opencode import (
     launch,
     remove_acp_registration,
 )
-from llm_coding.runpod import RunPodAPIError, pod_create_body
+from llm_coding.runpod import pod_create_body
 from llm_coding.ssh import (
     command,
     forget_endpoint_for_deleted_pod,
@@ -220,34 +220,6 @@ class FocusedModuleTests(unittest.TestCase):
             ),
         )
 
-    def test_create_pod_explains_only_known_capacity_failures(self) -> None:
-        client = MagicMock()
-        client.create_pod.side_effect = RunPodAPIError(
-            'HTTP 500: create pod: There are no instances currently available',
-            500,
-        )
-        try:
-            runtime._create_pod_or_raise(
-                client, settings(Path('/tmp')), 'ssh-ed25519 public'
-            )
-        except RuntimeError as exc:
-            self.assertIn('RUNPOD_GPU_TYPE', str(exc))
-            self.assertIn('RUNPOD_CLOUD_TYPE', str(exc))
-        else:
-            self.fail('Expected capacity failure')
-
-        client.create_pod.side_effect = RunPodAPIError(
-            'HTTP 500: internal', 500
-        )
-        try:
-            runtime._create_pod_or_raise(
-                client, settings(Path('/tmp')), 'ssh-ed25519 public'
-            )
-        except RunPodAPIError as exc:
-            self.assertIn('internal', str(exc))
-        else:
-            self.fail('Expected provider error')
-
     def test_resume_pod_explains_capacity_without_renaming_pod(self) -> None:
         client = MagicMock()
         client.start_pod.side_effect = RuntimeError(
@@ -274,8 +246,7 @@ class FocusedModuleTests(unittest.TestCase):
                 'PUBLIC_KEY': 'ssh-ed25519 public',
             },
         )
-        self.assertNotIn('containerRegistryAuthId', body)
-        self.assertEqual(body['gpuTypePriority'], 'availability')
+        self.assertNotIn('registry', body)
 
     def test_state_store_writes_private_pod_identity_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

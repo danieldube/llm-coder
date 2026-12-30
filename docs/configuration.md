@@ -75,15 +75,17 @@ lower than with unconstrained placement.
 | `RUNPOD_IMAGE_REPOSITORY` | Required | Runtime-image repository; the model selects its digest |
 | `RUNPOD_CONTAINER_REGISTRY_AUTH_ID` | Empty | RunPod registry credential ID, never a token |
 | `RUNPOD_CONTAINER_DISK_GB` | `40` | 1–2048 GiB |
-| `RUNPOD_VOLUME_GB` | `100` | 1–65536 GiB; used without a network volume |
+| `RUNPOD_VOLUME_GB` | `100` | 10–65536 GiB for new Pods without a network volume |
 | `RUNPOD_VOLUME_MOUNT_PATH` | `/workspace` | Keep this value; remote cache paths are fixed |
 | `RUNPOD_MIN_RAM_PER_GPU` | `48` | 1–4096 GiB |
 | `RUNPOD_MIN_VCPU_PER_GPU` | `8` | 1–1024 |
-| `RUNPOD_NETWORK_VOLUME_ID` | Empty | Existing network volume; replaces `volumeInGb` in create request |
+| `RUNPOD_NETWORK_VOLUME_ID` | Empty | Existing network volume mounted in place of a Pod-local volume disk |
 
-The create request uses the selected model's GPU count/type,
-`allowedCudaVersions=["12.9", "13.0"]`, `interruptible=false`, public IP
-support, and `22/tcp` only.
+RunPod REST v2 creates an on-demand Pod with the selected model's GPU type,
+count, and allowed CUDA versions (`12.9` and `13.0`). The request explicitly
+mounts a Pod-local volume disk or the configured network volume and publishes
+only `22/tcp`. The 10 GiB minimum applies when creating a Pod-local volume.
+Existing Pods can resume with their saved configuration and storage.
 The selected image must include this project's vLLM launcher and the RunPod
 SSH startup integration. It uses RunPod's documented `PUBLIC_KEY` variable.
 
@@ -141,6 +143,43 @@ name. Remove the old integration before renaming if it should not remain.
 ACP registration stores MCP settings on the named agent. If an earlier
 installation set shared `default_mcp_settings` entries, review those values
 in `~/.jetbrains/acp.json` before changing the defaults for other agents.
+
+## Pod recovery
+
+A saved Pod that returns HTTP 404 may be deleted or inaccessible. Verify the
+saved `runtime.pod-id` in the original RunPod account or team. If it still
+exists, restore API key access and retry. The saved ID, fingerprint, and SSH
+trust are retained for this case.
+
+If `runtime.pod-create-pending` exists, `llm-status` shows the marker and
+reports degraded status unless a local inspection also fails. When the marker
+contains the ID returned by RunPod and the requested fingerprint, startup and
+shutdown can verify that ID and name in RunPod and finish saving the selection.
+The controller clears the marker after saving and verifying both the ID and
+fingerprint. If lookup fails, restore access to the original account and retry.
+If local repair fails after verification, shutdown still attempts an advertised
+`stop`, keeps the marker, and reports the repair error. Correct the local state
+error and retry to finish recovery.
+
+For a marker without a confirmed ID or fingerprint, check the create outcome
+in the original account. A name match alone cannot establish the outcome.
+Keep the marker while the outcome is uncertain. Stop any Pod that would
+otherwise be left running.
+
+Before editing state files, ensure the local socket, proxy, and tunnel are
+stopped and no activation is running. Before archiving the marker, verify
+that `runtime.pod-id` and the fingerprint in `runtime.pod-spec.json` belong
+to the same verified deployment and that any saved SSH endpoint belongs to
+that Pod. Restore a verified set from backup if needed. If you cannot verify
+a fingerprint for the selected Pod, archive the unverified specification and
+keep the verified ID and its matching SSH endpoint. Startup will then require
+manual specification verification before replacement. If you confirmed the
+saved Pod is gone and intend to create a fresh one, archive
+`runtime.pod-id`, `runtime.pod-spec.json`, and `runtime.ssh-endpoint.json`
+together. If the old endpoint will be reused, verify the new host key in
+RunPod before removing that endpoint's precise entry from `known_hosts`.
+Check for same-name Pods before retrying, since adoption of an existing
+Pod still requires manual specification verification.
 
 ## Removal
 

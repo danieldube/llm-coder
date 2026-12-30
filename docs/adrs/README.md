@@ -42,3 +42,18 @@ explaining, improve the names or structure of the code.
 ## Index
 
 Add records here as new design decisions are made.
+
+- [0001 Use the RunPod v2 Pod lifecycle contract](0001-runpod-v2-lifecycle.md)
+- [0002 Read every Pod list page before name adoption](0002-pod-list-pagination.md)
+- [0003 Use the direct SSH endpoint within the startup budget](0003-direct-ssh-readiness.md)
+- [0004 Declare persistent storage at Pod creation](0004-explicit-pod-storage.md)
+- [0005 Preserve saved Pod fingerprints across API versions](0005-preserve-pod-fingerprint.md)
+- [0006 Reconcile ambiguous initial create results by name](0006-reconcile-ambiguous-create.md)
+- [0007 Block retries of unresolved Pod creation](0007-block-unresolved-pod-creation.md)
+- [0008 Preserve Pod selection on an ambiguous 404](0008-preserve-pod-selection-on-404.md)
+- [0009 Use RunPod actions to decide when to stop a Pod](0009-honor-pod-stop-actions.md)
+- [0010 Validate the request before stopping a Pod for replacement](0010-validate-pod-before-replacement.md)
+- [0011 Apply the remaining startup budget to each SSH probe](0011-bound-ssh-readiness-probe.md)
+- [0012 Recover the confirmed Pod selection from the pending marker](0012-recover-confirmed-pod-selection.md)
+- [0013 Report pending Pod creation in status](0013-report-pending-pod-creation.md)
+- [0014 Stop the verified Pod when selection repair fails](0014-stop-verified-pod-during-repair-failure.md)
