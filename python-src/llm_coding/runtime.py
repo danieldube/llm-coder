@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn, Protocol
+from typing import Any, Protocol
 
 import requests
 
@@ -39,7 +39,6 @@ from .ssh import command as ssh_command
 from .ssh import (
     endpoint_pod_id,
     exec_tunnel,
-    forget_endpoint_for_deleted_pod,
     forget_endpoint_for_replacement,
     is_host_key_mismatch,
     prepare_endpoint,
@@ -48,16 +47,17 @@ from .ssh import (
 from .state import (
     ACTIVATION_FAILURE_FILE,
     ACTIVATION_STATUS_FILE,
+    PENDING_POD_CREATE_FILE,
     FileStateStore,
     atomic_write_private,
     lifecycle_lock,
+    pending_pod_create,
+    pending_pod_create_detail,
 )
 from .systemd import Systemd
 from .systemd import ensure_socket as systemd_ensure_socket
 from .systemd import install as systemd_install
 from .vllm import VLLMProtocolError, VLLMStatusError, response_model_ids
-
-STOPPABLE_POD_STATES = {'PROVISIONING', 'STARTING', 'RUNNING'}
 
 
 class PodProvider(Protocol):
@@ -252,44 +252,119 @@ def _is_capacity_error(exc: Exception) -> bool:
     )
 
 
-def _create_pod_or_raise(
-    client: PodProvider, config: Settings, public_key: str
-) -> str:
-    """Create a pod and add useful context to known capacity failures."""
+def _unresolved_create(path: Path) -> RuntimeError:
+    return RuntimeError(pending_pod_create_detail(path))
+
+
+def _finish_pod_selection(
+    state: RuntimeState,
+    pending: Path,
+    pod_id: str,
+    fingerprint: str,
+    replacing: str | None,
+    run: CommandRunner,
+) -> None:
+    if replacing is not None:
+        forget_endpoint_for_replacement(state.directory, replacing, run)
+    state.write_pod_id(pod_id)
+    state.write_pod_spec(fingerprint)
+    if state.read_pod_id() != pod_id or state.read_pod_spec() != fingerprint:
+        raise _unresolved_create(pending)
+    pending.unlink()
+
+
+def _recover_pod_selection(
+    state: RuntimeState,
+    client: PodProvider,
+    pending: Path,
+    run: CommandRunner,
+    *,
+    shutdown_errors: list[str] | None = None,
+) -> dict[str, Any]:
     try:
-        return client.create_pod(pod_create_body(config, public_key))
-    except RunPodAPIError as exc:
-        _raise_create_pod_error(exc)
-
-
-def _raise_create_pod_error(exc: Exception) -> NoReturn:
-    if _is_capacity_error(exc):
-        raise RuntimeError(
-            'RunPod could not create a pod: no instances are currently '
-            'available for the configured request. Retry llm-up later. '
-            'If this persists, check availability for RUNPOD_GPU_TYPE and '
-            'RUNPOD_CLOUD_TYPE in RunPod before changing configuration.'
-        ) from None
-    raise exc
-
-
-def _create_or_reconcile_pod(
-    client: PodProvider, config: Settings, public_key: str
-) -> str:
-    """Recover a Pod visible after an unsuccessful initial create response."""
+        intent = json.loads(pending.read_text(encoding='utf-8'))
+    except (ValueError, OSError) as exc:
+        raise _unresolved_create(pending) from exc
+    if not isinstance(intent, dict) or 'replacing' not in intent:
+        raise _unresolved_create(pending)
+    pod_id = intent.get('pod_id')
+    fingerprint = intent.get('fingerprint')
+    replacing = intent['replacing']
+    if (
+        not isinstance(pod_id, str)
+        or not pod_id
+        or not isinstance(fingerprint, str)
+        or not fingerprint
+        or (replacing is not None and not isinstance(replacing, str))
+        or state.read_pod_id() not in (replacing, pod_id)
+    ):
+        raise _unresolved_create(pending)
+    bound_id = endpoint_pod_id(state.directory)
+    if bound_id is not None and bound_id != replacing:
+        raise _unresolved_create(pending)
     try:
-        return client.create_pod(pod_create_body(config, public_key))
+        pod = client.get_pod(pod_id)
     except (
         RunPodAPIError,
         RunPodProtocolError,
         requests.RequestException,
     ) as exc:
-        if isinstance(exc, RunPodAPIError) and exc.status_code < 500:
-            _raise_create_pod_error(exc)
-        pod = client.find_pod_by_name(config.runpod_pod_name)
-        if pod is not None:
-            return str(pod['id'])
-        _raise_create_pod_error(exc)
+        raise _unresolved_create(pending) from exc
+    if pod['id'] != pod_id or pod['name'] != intent.get('name'):
+        raise _unresolved_create(pending)
+    try:
+        _finish_pod_selection(
+            state, pending, pod_id, fingerprint, replacing, run
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        if shutdown_errors is None:
+            raise
+        # Shutdown can stop a verified Pod despite local repair. See ADR 0014.
+        shutdown_errors.append(
+            f'could not repair local selection for RunPod Pod {pod_id} '
+            f'({exc}). Retry recovery with {pending}.'
+        )
+    return pod
+
+
+def _create_and_select_pod(
+    state: FileStateStore,
+    client: PodProvider,
+    body: dict[str, Any],
+    fingerprint: str,
+    run: CommandRunner,
+    *,
+    replacing: str | None = None,
+) -> str:
+    pending = state.directory / PENDING_POD_CREATE_FILE
+    intent = {
+        'name': body['name'],
+        'replacing': replacing,
+        'fingerprint': fingerprint,
+    }
+    try:
+        atomic_write_private(pending, json.dumps(intent), create_only=True)
+    except FileExistsError:
+        raise _unresolved_create(pending) from None
+    try:
+        pod_id = client.create_pod(body)
+    except RunPodAPIError as exc:
+        if exc.status_code in {400, 401, 403, 404, 422, 429}:
+            pending.unlink()
+            raise
+        if _is_capacity_error(exc):
+            raise RuntimeError(
+                f'{_unresolved_create(pending)} RunPod reported no capacity. '
+                'Check availability for RUNPOD_GPU_TYPE and '
+                'RUNPOD_CLOUD_TYPE after recovery.'
+            ) from None
+        raise _unresolved_create(pending) from exc
+    except (RunPodProtocolError, requests.RequestException) as exc:
+        raise _unresolved_create(pending) from exc
+    # Record the confirmed ID before altering the selection. See ADR 0012.
+    atomic_write_private(pending, json.dumps({**intent, 'pod_id': pod_id}))
+    _finish_pod_selection(state, pending, pod_id, fingerprint, replacing, run)
+    return pod_id
 
 
 def _pod_spec_fingerprint(config: Settings, public_key: str) -> str:
@@ -322,6 +397,20 @@ def _pod_spec_fingerprint(config: Settings, public_key: str) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def _stop_selected_pod(client: PodProvider, pod: dict[str, Any]) -> None:
+    if pod['status'] in {'EXITED', 'TERMINATED'}:
+        return
+    pod_id = str(pod['id'])
+    actions = pod.get('actions')
+    if not isinstance(actions, list) or 'stop' not in actions:
+        raise RuntimeError(
+            f'RunPod Pod {pod_id} ({pod["status"]}) does not advertise stop '
+            'and may remain allocated. Check RunPod or retry when stop '
+            'becomes available.'
+        )
+    client.stop_pod(pod_id)
+
+
 def _replace_pod(
     state: FileStateStore,
     client: PodProvider,
@@ -331,58 +420,49 @@ def _replace_pod(
     run: CommandRunner,
 ) -> str:
     """Stop an incompatible Pod and select a replacement after creation."""
-    old_id = str(pod['id'])
-    if pod.get('status') in STOPPABLE_POD_STATES:
-        client.stop_pod(old_id)
-    new_id = _create_pod_or_raise(client, config, public_key)
-    forget_endpoint_for_replacement(state.directory, old_id, run)
-    state.write_pod_id(new_id)
-    state.write_pod_spec(_pod_spec_fingerprint(config, public_key))
-    return new_id
+    body = pod_create_body(config, public_key)
+    fingerprint = _pod_spec_fingerprint(config, public_key)
+    _stop_selected_pod(client, pod)
+    return _create_and_select_pod(
+        state, client, body, fingerprint, run, replacing=str(pod['id'])
+    )
 
 
 def _select_pod(
-    state: RuntimeState, client: PodProvider, name: str, run: CommandRunner
+    state: RuntimeState,
+    client: PodProvider,
+    name: str,
+    run: CommandRunner = run_command,
+    *,
+    shutdown_errors: list[str] | None = None,
 ) -> dict[str, Any] | None:
+    if (pending := pending_pod_create(state.directory)) is not None:
+        return _recover_pod_selection(
+            state, client, pending, run, shutdown_errors=shutdown_errors
+        )
     persisted_id = state.read_pod_id()
+    bound_id = endpoint_pod_id(state.directory)
+    if bound_id is not None and bound_id != persisted_id:
+        raise RuntimeError(
+            'Saved SSH endpoint belongs to a different Pod selection. '
+            'Verify local Pod identity and SSH trust using '
+            'the Pod recovery procedure in docs/configuration.md.'
+        )
     if persisted_id:
         try:
             return client.get_pod(persisted_id)
         except RunPodAPIError as exc:
             if exc.status_code != 404:
                 raise
-            if endpoint_pod_id(state.directory) == persisted_id:
-                forget_endpoint_for_deleted_pod(
-                    state.directory, persisted_id, run
-                )
-            else:
-                _forget_endpoint_after_confirmed_replacement(
-                    state, client, persisted_id, run
-                )
-            state.forget_pod_id()
-            state.forget_pod_spec()
+            raise RuntimeError(
+                f'Saved RunPod Pod {persisted_id} is missing or inaccessible. '
+                'Verify the RunPod account and Pod ID before recovering '
+                'the local selection. See docs/configuration.md.'
+            ) from exc
     pod = client.find_pod_by_name(name)
     if pod is not None:
         state.write_pod_id(str(pod['id']))
     return pod
-
-
-def _forget_endpoint_after_confirmed_replacement(
-    state: RuntimeState,
-    client: PodProvider,
-    pod_id: str,
-    run: CommandRunner,
-) -> None:
-    """Recover stale trust state left by an interrupted Pod replacement."""
-    previous_id = endpoint_pod_id(state.directory)
-    if previous_id is None or previous_id == pod_id:
-        return
-    try:
-        client.get_pod(previous_id)
-    except RunPodAPIError as exc:
-        if exc.status_code != 404:
-            raise
-        forget_endpoint_for_deleted_pod(state.directory, previous_id, run)
 
 
 def _remote_vllm_arguments(config: Settings) -> tuple[str, ...]:
@@ -439,9 +519,13 @@ def up(
         pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
         if pod is None:
             state.set_activation_status('Creating a RunPod pod')
-            pod_id = _create_or_reconcile_pod(client, config, public_key)
-            state.write_pod_id(pod_id)
-            state.write_pod_spec(_pod_spec_fingerprint(config, public_key))
+            pod_id = _create_and_select_pod(
+                state,
+                client,
+                pod_create_body(config, public_key),
+                _pod_spec_fingerprint(config, public_key),
+                deps.run,
+            )
         else:
             pod_id = str(pod['id'])
             expected_spec = _pod_spec_fingerprint(config, public_key)
@@ -468,9 +552,6 @@ def up(
             if pod is not None and pod.get('status') in {'EXITED', 'ERROR'}:
                 state.set_activation_status('Starting the stopped RunPod pod')
                 _start_pod_or_raise(client, pod_id, config)
-        _forget_endpoint_after_confirmed_replacement(
-            state, client, pod_id, deps.run
-        )
         deadline = deps.monotonic() + config.runpod_start_timeout_seconds
         host: str | None = None
         port: int | None = None
@@ -495,9 +576,19 @@ def up(
         )
         ssh = ssh_command(config, manager.state_dir, host, port)
         state.set_activation_status('Waiting for the RunPod SSH service')
-        while deps.monotonic() < deadline:
-            probe = deps.run([*ssh, 'true'], check=False, capture_output=True)
-            if probe.returncode == 0:
+        while (remaining := deadline - deps.monotonic()) > 0:
+            try:
+                probe = deps.run(
+                    [*ssh, 'true'],
+                    check=False,
+                    capture_output=True,
+                    timeout=remaining,
+                )
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(
+                    'SSH did not become available before timeout'
+                ) from None
+            if probe.returncode == 0 and deps.monotonic() < deadline:
                 break
             if is_host_key_mismatch(probe.stderr):
                 raise RuntimeError(
@@ -615,10 +706,21 @@ def down(
             errors.append(f'could not stop the SSH tunnel ({exc})')
         try:
             client = provider or RunPodClient(config.runpod_api_key)
-            pod = _select_pod(state, client, config.runpod_pod_name, deps.run)
-            if pod and pod.get('status') in STOPPABLE_POD_STATES:
-                client.stop_pod(str(pod['id']))
-        except (requests.RequestException, RuntimeError, ValueError) as exc:
+            pod = _select_pod(
+                state,
+                client,
+                config.runpod_pod_name,
+                deps.run,
+                shutdown_errors=errors,
+            )
+            if pod is not None:
+                _stop_selected_pod(client, pod)
+        except (
+            OSError,
+            requests.RequestException,
+            RuntimeError,
+            ValueError,
+        ) as exc:
             errors.append(
                 f'could not stop RunPod pod {config.runpod_pod_name} ({exc})'
             )

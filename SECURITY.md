@@ -64,7 +64,9 @@ model contract, the controller stops the old Pod, creates a replacement, and
 removes only the old Pod's recorded endpoint before enrolling the new one. It
 does not delete either Pod or any volume. This identity transition is allowed
 only by the model compatibility check while the lifecycle lock is held; an
-unrelated saved endpoint still fails closed.
+unrelated saved endpoint still fails closed. A RunPod 404 can also mean the
+Pod is inaccessible to the current key. The controller preserves the saved
+selection and host key until the operator verifies the account and Pod.
 
 This policy protects continuity at stable endpoints and prevents an endpoint
 change from silently authorizing a different RunPod pod. The initial key at a

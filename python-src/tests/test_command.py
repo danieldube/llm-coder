@@ -48,12 +48,14 @@ class CommandRunnerTests(unittest.TestCase):
 
         self.assertEqual(result.stdout, 'forwarded input\n')
 
-    def test_capture_behavior_is_forwarded(self) -> None:
+    def test_capture_and_timeout_are_forwarded(self) -> None:
         completed = subprocess.CompletedProcess[str]([], 0, '', '')
         with patch(
             'llm_coding.command.subprocess.run', return_value=completed
         ) as run:
-            result = run_command(['program'], capture_output=False)
+            result = run_command(
+                ['program'], capture_output=False, timeout=1.5
+            )
 
         self.assertIs(result, completed)
         run.assert_called_once_with(
@@ -62,6 +64,7 @@ class CommandRunnerTests(unittest.TestCase):
             capture_output=False,
             input=None,
             text=True,
+            timeout=1.5,
         )
 
     def test_diagnostics_are_opt_in_and_redacted(self) -> None:

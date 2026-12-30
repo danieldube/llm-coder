@@ -56,28 +56,32 @@ while OpenCode starts. `llm-up` ensures generated units match configuration,
 opens `/v1/models` on the socket, and monitors activation. It also recovers an
 active proxy whose tunnel no longer responds.
 
-Pod selection uses `runtime.pod-id` first. A persisted Pod specification
-fingerprint must match the selected internal model contract; otherwise startup
-stops the old Pod and creates a replacement without deleting the old Pod or
-storage. REST v2 uses the same settings fingerprint as REST v1. A missing
-selection or a valid provider 404 problem response permits exact-name
-adoption after scanning every list page. Multiple matches fail. Startup creates
-a Pod only when no match exists. If the create result is ambiguous and a unique
-Pod with the configured name has appeared, startup saves its ID and
-specification and continues. An adopted Pod without a saved specification
-requires manual verification before startup can replace it. Shutdown uses the
-same selection logic and can adopt a named Pod; status never adopts or replaces
-a selection.
-A live persisted ID takes precedence over changes to `RUNPOD_POD_NAME`.
+Pod selection uses `runtime.pod-id` first. A 404 for that ID can mean the
+Pod is missing or inaccessible, so it leaves the selection, specification,
+and SSH trust in place. With neither a saved selection nor a saved endpoint,
+the controller scans every list page for exact-name adoption.
+Multiple matches fail. An adopted Pod without a saved specification requires
+manual verification before startup can replace it. Status never adopts or
+replaces a selection.
+
+REST v2 uses the same settings fingerprint as REST v1. A fingerprint change
+requires a replacement. The controller validates the replacement request
+before stopping the selected Pod and stops it only when RunPod advertises
+that action. Shutdown also checks the advertised actions and reports when
+a Pod may remain allocated. Before either an initial or replacement create,
+the controller persists a pending marker. After a successful create, it records
+the returned ID before changing local selection. Startup and shutdown can
+verify that Pod and finish a partial selection write. An ambiguous create
+still requires operator recovery. If verification succeeds but the local
+repair fails, shutdown can still stop the Pod when RunPod advertises
+`stop`. It retains the marker and reports incomplete cleanup. See
+[Pod recovery](configuration.md#pod-recovery).
 
 Endpoint discovery waits for `RUNNING` and an assigned `ssh.direct` address.
 The SSH endpoint is bound to the selected Pod ID in local state. Stable
 endpoints retain their host key. A provider-confirmed endpoint change for the
 same Pod removes only the obsolete address from `known_hosts`. A changed Pod
 identity or host-key mismatch fails closed. See [SSH trust](../SECURITY.md#dynamic-ssh-endpoints-and-host-keys).
-A provider-confirmed 404 for a persisted or stale endpoint-bound Pod clears
-only that Pod's stored endpoint and its precise `known_hosts` entry before a
-replacement Pod enrolls.
 
 Runtime startup, shutdown, full installation, and integration removal share a
 nonblocking `flock` with bounded retries. Installation waits up to 30 seconds;
@@ -87,9 +91,9 @@ occur outside that lock. Never delete `runtime.lock` to resolve contention.
 
 The proxy startup budget is `RUNPOD_START_TIMEOUT_SECONDS` plus
 `VLLM_START_TIMEOUT_SECONDS` plus 120 seconds. Pod endpoint discovery and SSH
-readiness share the first budget; tunnel readiness gets 60 seconds. The proxy
-stop timeout is three minutes. The tunnel restarts on failure after five
-seconds. These budgets are not individual subprocess deadlines.
+readiness share the first budget. Each SSH probe receives the remaining time
+as its subprocess timeout. Tunnel readiness gets 60 seconds. The proxy stop
+timeout is three minutes. The tunnel restarts on failure after five seconds.
 
 Idle means no active proxy connections, not absence of generated tokens.
 `llm-down` stops the listener and proxy before runtime shutdown; it does not
@@ -133,6 +137,7 @@ See [configuration paths](configuration.md#paths) for XDG locations.
 | State file | Role | Retained after shutdown |
 | --- | --- | --- |
 | `runtime.pod-id` | Selected provider identity; atomic, mode 0600 | Yes |
+| `runtime.pod-create-pending` | Unresolved create intent, atomic and mode 0600 | Until resolved |
 | `runtime.pod-spec.json` | Fingerprint of the model and immutable Pod request | Yes |
 | `runtime.ssh-endpoint.json` | Pod ID, host, port; atomic, mode 0600 | Yes |
 | `known_hosts` | Installation-specific SSH trust, mode 0600 | Yes |
@@ -213,7 +218,9 @@ activates the socket nor checks the response for the expected model ID.
 | `3` | Unit, provider, or endpoint inspection failed |
 
 A listening socket with stopped proxy/tunnel/Pod produces `2`, including after
-normal idle shutdown. API and protocol errors remain distinct in output.
+normal idle shutdown. A pending create reports its marker and recovery path
+and produces `2` when local inspection succeeds. API and protocol errors
+remain distinct in output.
 
 ## Security boundary
 

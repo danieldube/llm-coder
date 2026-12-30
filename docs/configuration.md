@@ -182,6 +182,43 @@ ACP registration stores MCP settings on the named agent. If an earlier
 installation set shared `default_mcp_settings` entries, review those values
 in `~/.jetbrains/acp.json` before changing the defaults for other agents.
 
+## Pod recovery
+
+A saved Pod that returns HTTP 404 may be deleted or inaccessible. Verify the
+saved `runtime.pod-id` in the original RunPod account or team. If it still
+exists, restore API key access and retry. The saved ID, fingerprint, and SSH
+trust are retained for this case.
+
+If `runtime.pod-create-pending` exists, `llm-status` shows the marker and
+reports degraded status unless a local inspection also fails. When the marker
+contains the ID returned by RunPod and the requested fingerprint, startup and
+shutdown can verify that ID and name in RunPod and finish saving the selection.
+The controller clears the marker after saving and verifying both the ID and
+fingerprint. If lookup fails, restore access to the original account and retry.
+If local repair fails after verification, shutdown still attempts an advertised
+`stop`, keeps the marker, and reports the repair error. Correct the local state
+error and retry to finish recovery.
+
+For a marker without a confirmed ID or fingerprint, check the create outcome
+in the original account. A name match alone cannot establish the outcome.
+Keep the marker while the outcome is uncertain. Stop any Pod that would
+otherwise be left running.
+
+Before editing state files, ensure the local socket, proxy, and tunnel are
+stopped and no activation is running. Before archiving the marker, verify
+that `runtime.pod-id` and the fingerprint in `runtime.pod-spec.json` belong
+to the same verified deployment and that any saved SSH endpoint belongs to
+that Pod. Restore a verified set from backup if needed. If you cannot verify
+a fingerprint for the selected Pod, archive the unverified specification and
+keep the verified ID and its matching SSH endpoint. Startup will then require
+manual specification verification before replacement. If you confirmed the
+saved Pod is gone and intend to create a fresh one, archive
+`runtime.pod-id`, `runtime.pod-spec.json`, and `runtime.ssh-endpoint.json`
+together. If the old endpoint will be reused, verify the new host key in
+RunPod before removing that endpoint's precise entry from `known_hosts`.
+Check for same-name Pods before retrying, since adoption of an existing
+Pod still requires manual specification verification.
+
 ## Removal
 
 `llm-down --remove-integration` removes only generated OpenCode configuration
