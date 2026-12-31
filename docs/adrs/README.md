@@ -64,3 +64,5 @@ Add records here as new design decisions are made.
 - [0019 Test the Muse launcher in unit CI](0019-test-muse-launcher-in-unit-ci.md)
 - [0020 Qualify Muse OpenCode streaming and GPU context](0020-qualify-muse-client-and-context.md)
 - [0021 Publish the Muse Glimmer runtime in GitHub Actions](0021-publish-muse-glimmer-runtime.md)
+- [0022 Publish Muse runtime images from main](0022-publish-muse-from-main.md)
+- [0023 Inspect Muse startup processes from the runner](0023-inspect-muse-startup-processes.md)

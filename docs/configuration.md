@@ -131,9 +131,9 @@ RunPod applies a CUDA 13.0 minimum and the launcher checks for NVIDIA
 driver 580 or newer.
 
 The [Publish Muse Glimmer runtime image workflow](../.github/workflows/publish-muse-glimmer-image.yml)
-builds the Linux amd64 SSH runtime on relevant pushes to `main` and supports
-manual runs in GitHub Actions. After the SSH startup check passes, it promotes
-the image to the `muse-glimmer-15` tag in
+builds the Linux amd64 SSH runtime on relevant pushes to `main` and for manual
+runs targeting `main`. After the SSH startup check passes and the job attests
+the candidate, it promotes the image to the `muse-glimmer-15` tag in
 `ghcr.io/<owner>/<repository>-runtime`.
 
 Copy `RUNPOD_IMAGE_REPOSITORY` and `RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` from
