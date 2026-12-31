@@ -26,8 +26,9 @@ the examples and reports the required settings. Edit
 
 - Set `RUNPOD_API_KEY` in `secrets.env`; do not export it to the agent.
 - Set `RUNPOD_IMAGE_REPOSITORY` to the repository containing the published
-  runtime image. `MODEL` selects its reviewed immutable image digest. See
-  [runtime image releases](docs/architecture.md#runtime-image-releases).
+  runtime image. For Muse Glimmer, set the
+  [published SSH runtime digest](docs/configuration.md#muse-glimmer-15-nvfp4).
+  See [runtime image releases](docs/architecture.md#runtime-image-releases).
 - For a private image, set `RUNPOD_CONTAINER_REGISTRY_AUTH_ID` to a RunPod
   registry credential ID. Keep the registry token in RunPod.
 - Select a reviewed `MODEL`, then review its GPU, storage, and timeout settings

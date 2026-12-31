@@ -109,6 +109,9 @@ jobs:
   docker:
     needs: docker-changes
     if: needs.docker-changes.outputs.runtime == 'true'
+    strategy:
+      matrix:
+        runtime: [cuda129, muse-glimmer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +120,6 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: docker/Dockerfile.cuda129
+          file: docker/Dockerfile.${{ matrix.runtime }}
           push: false
-          tags: llm-coding-runtime:ci
+          tags: llm-coding-runtime:${{ matrix.runtime }}-ci

@@ -2,11 +2,13 @@
 
 # ruff: noqa: PT009, PT027
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from llm_coding.config import ConfigurationError, Settings, parse_settings
+from llm_coding.opencode import create_config
 from llm_coding.runpod import pod_create_body
 
 
@@ -164,6 +166,80 @@ class TestConfigValidation(unittest.TestCase):
         self.assertEqual(body['gpu']['allowedCudaVersions'], ['12.9', '13.0'])
         self.assertEqual(body['ports'], ['22/tcp'])
         self.assertEqual(body['env'], {'PUBLIC_KEY': 'ssh-ed25519 public'})
+
+    def test_muse_glimmer_uses_fixed_runpod_hardware_and_loopback_client(
+        self,
+    ) -> None:
+        digest = 'sha256:' + 'b' * 64
+        settings = self.parse(
+            {
+                'MODEL': 'muse-glimmer-1.5-nvfp4',
+                'RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST': digest,
+                'RUNPOD_MIN_RAM_PER_GPU': '96',
+                'RUNPOD_MIN_VCPU_PER_GPU': '16',
+                'RUNPOD_CONTAINER_DISK_GB': '100',
+                'RUNPOD_VOLUME_GB': '150',
+                'RUNPOD_VOLUME_MOUNT_PATH': '/other',
+                'RUNPOD_NETWORK_VOLUME_ID': 'qwen-volume',
+            }
+        )
+        model_id = 'meta-models/Muse-Glimmer-1.5-30B-NVFP4'
+        self.assertEqual(settings.model_id, model_id)
+        self.assertEqual(settings.served_model_name, model_id)
+        self.assertEqual(settings.context_size, 131072)
+        self.assertEqual(settings.vllm_max_num_seqs, 2)
+        self.assertEqual(settings.vllm_gpu_memory_utilization, 0.90)
+        self.assertEqual(settings.vllm_reasoning_parser, 'muse_glimmer')
+        self.assertEqual(settings.vllm_tool_call_parser, 'muse_glimmer')
+        self.assertEqual(settings.vllm_cuda_version, '130')
+
+        body = pod_create_body(settings, 'ssh-ed25519 public')
+        self.assertEqual(body['image'], f'example.invalid/runtime@{digest}')
+        self.assertEqual(
+            body['gpu'],
+            {
+                'id': 'NVIDIA RTX PRO 4500 Blackwell',
+                'count': 1,
+                'minCudaVersion': '13.0',
+                'minRamPerGpu': 32,
+                'minVcpuCountPerGpu': 8,
+            },
+        )
+        self.assertEqual(body['disk'], 50)
+        self.assertEqual(
+            body['mounts'], {'persistent': {'size': 50, 'path': '/workspace'}}
+        )
+        self.assertEqual(body['ports'], ['22/tcp'])
+        self.assertEqual(body['env'], {'PUBLIC_KEY': 'ssh-ed25519 public'})
+
+        generated = create_config(settings, self.config_file.parent)
+        client = json.loads(generated.read_text())
+        provider = client['provider']['runpod']
+        self.assertEqual(client['model'], f'runpod/{model_id}')
+        self.assertEqual(
+            provider['options']['baseURL'], 'http://127.0.0.1:18000/v1'
+        )
+        model = provider['models'][model_id]
+        self.assertTrue(model['reasoning'])
+        self.assertEqual(model['options'], {'reasoningEffort': 'high'})
+        self.assertEqual(
+            model['variants']['xhigh'], {'reasoningEffort': 'xhigh'}
+        )
+
+    def test_muse_glimmer_requires_a_pinned_ssh_runtime(self) -> None:
+        for digest in ('', 'latest', 'sha256:abcd'):
+            with (
+                self.subTest(digest=digest),
+                self.assertRaisesRegex(
+                    ConfigurationError, 'RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST'
+                ),
+            ):
+                self.parse(
+                    {
+                        'MODEL': 'muse-glimmer-1.5-nvfp4',
+                        'RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST': digest,
+                    }
+                )
 
     def test_model_owned_settings_are_rejected(self) -> None:
         cases = {

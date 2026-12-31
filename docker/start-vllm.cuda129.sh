@@ -3,8 +3,8 @@ set -euo pipefail
 
 VLLM_PYTHON=/usr/local/bin/vllm-python
 
-if [[ "$#" -ne 14 ]]; then
-    echo "Usage: ${0##*/} MODEL_ID MODEL_REVISION SERVED_MODEL_NAME CONTEXT_SIZE GPU_MEMORY_UTILIZATION TENSOR_PARALLEL_SIZE KV_CACHE_DTYPE ENFORCE_EAGER LANGUAGE_MODEL_ONLY MAX_NUM_SEQS REASONING_PARSER TOOL_CALL_PARSER PORT LOG_FILE" >&2
+if [[ "$#" -lt 14 ]]; then
+    echo "Usage: ${0##*/} MODEL_ID MODEL_REVISION SERVED_MODEL_NAME CONTEXT_SIZE GPU_MEMORY_UTILIZATION TENSOR_PARALLEL_SIZE KV_CACHE_DTYPE ENFORCE_EAGER LANGUAGE_MODEL_ONLY MAX_NUM_SEQS REASONING_PARSER TOOL_CALL_PARSER PORT LOG_FILE [VLLM_OPTION ...]" >&2
     exit 2
 fi
 
@@ -22,6 +22,7 @@ REASONING_PARSER="${11}"
 TOOL_CALL_PARSER="${12}"
 PORT="${13}"
 LOG_FILE="${14}"
+shift 14
 
 if ! "${VLLM_PYTHON}" - <<'PY'
 import torch
@@ -59,4 +60,4 @@ fi
 if [[ -n "${REASONING_PARSER}" ]]; then
     args+=(--reasoning-parser "${REASONING_PARSER}")
 fi
-exec "${VLLM_PYTHON}" -m vllm "${args[@]}" >"${LOG_FILE}" 2>&1
+exec "${VLLM_PYTHON}" -m vllm "${args[@]}" "$@" >"${LOG_FILE}" 2>&1

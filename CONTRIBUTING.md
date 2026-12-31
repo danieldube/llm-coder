@@ -54,6 +54,8 @@ When `docker/**`, `.dockerignore`, or Docker CI changes, also run:
 ```bash
 docker build -f docker/Dockerfile.cuda129 \
   --tag llm-coding-runtime:local .
+docker build -f docker/Dockerfile.muse-glimmer \
+  --tag llm-coding-runtime:muse-glimmer-local .
 ```
 
 All behavior changes require focused unit tests. Do not run live activation

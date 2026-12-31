@@ -92,15 +92,21 @@ def create_config(config: Settings, state_dir: Path) -> Path:
     provider['options']['baseURL'] = (
         f'http://127.0.0.1:{config.local_proxy_port}/v1'
     )
-    provider['models'] = {
-        config.served_model_name: {
-            'name': config.model_display_name,
-            'limit': {
-                'context': config.context_size,
-                'output': config.max_output_tokens,
-            },
-        }
+    model: dict[str, Any] = {
+        'name': config.model_display_name,
+        'limit': {
+            'context': config.context_size,
+            'output': config.max_output_tokens,
+        },
     }
+    if config.reasoning_effort:
+        model['reasoning'] = True
+        model['options'] = {'reasoningEffort': config.reasoning_effort}
+        model['variants'] = {
+            'high': {'reasoningEffort': 'high'},
+            'xhigh': {'reasoningEffort': 'xhigh'},
+        }
+    provider['models'] = {config.served_model_name: model}
     path = state_dir / 'opencode.json'
     atomic_write_private(path, json.dumps(output, indent=2))
     return path
