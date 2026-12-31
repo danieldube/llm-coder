@@ -63,3 +63,4 @@ Add records here as new design decisions are made.
 - [0018 Configure Muse Glimmer reasoning in OpenCode](0018-muse-glimmer-reasoning.md)
 - [0019 Test the Muse launcher in unit CI](0019-test-muse-launcher-in-unit-ci.md)
 - [0020 Qualify Muse OpenCode streaming and GPU context](0020-qualify-muse-client-and-context.md)
+- [0021 Publish the Muse Glimmer runtime in GitHub Actions](0021-publish-muse-glimmer-runtime.md)

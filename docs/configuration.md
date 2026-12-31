@@ -130,21 +130,15 @@ over the shared disk, RAM, vCPU, mount-path, and network-volume settings.
 RunPod applies a CUDA 13.0 minimum and the launcher checks for NVIDIA
 driver 580 or newer.
 
-Build and publish the SSH runtime for Linux amd64 to the repository RunPod
-will pull from. The Dockerfile pins the official `muse-glimmer-15` image and
-adds the controller's SSH entrypoint and launcher:
+The [Publish Muse Glimmer runtime image workflow](../.github/workflows/publish-muse-glimmer-image.yml)
+builds the Linux amd64 SSH runtime on relevant pushes to `main` and supports
+manual runs in GitHub Actions. After the SSH startup check passes, it promotes
+the image to the `muse-glimmer-15` tag in
+`ghcr.io/<owner>/<repository>-runtime`.
 
-```bash
-muse_image='ghcr.io/OWNER/REPOSITORY:muse-glimmer-15'
-docker buildx build --platform linux/amd64 --push \
-  --file docker/Dockerfile.muse-glimmer --tag "$muse_image" .
-docker buildx imagetools inspect "$muse_image"
-```
-
-Set `RUNPOD_IMAGE_REPOSITORY` to the repository without the tag and
-`RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` to the published digest reported by
-`imagetools inspect`. Then select the model in `config.env` and follow
-[Applying changes](#applying-changes).
+Copy `RUNPOD_IMAGE_REPOSITORY` and `RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` from
+the successful workflow run's summary into `config.env`. Then select the
+model and follow [Applying changes](#applying-changes).
 
 The launcher uses 131,072 context tokens, two sequences, 90% GPU memory,
 both `muse_glimmer` parsers, and the pinned NVFP4 DFlash2 drafter with 15

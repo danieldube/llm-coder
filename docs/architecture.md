@@ -234,7 +234,9 @@ Use trusted repositories and read [SECURITY.md](../SECURITY.md).
 
 The [Muse Glimmer profile](configuration.md#muse-glimmer-15-nvfp4) uses a
 separate pinned CUDA 13.0 upstream image with the same SSH bootstrap.
-The deployment configuration supplies its published SSH runtime digest.
+The [Muse publishing workflow](../.github/workflows/publish-muse-glimmer-image.yml)
+builds and checks that runtime independently and reports the digest used by
+the deployment configuration.
 
 `.github/workflows/publish-runtime-image.yml` publishes one `linux/amd64`
 image to `ghcr.io/<owner>/<repository>-runtime`. It builds from the official
