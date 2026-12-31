@@ -60,4 +60,4 @@ fi
 if [[ -n "${REASONING_PARSER}" ]]; then
     args+=(--reasoning-parser "${REASONING_PARSER}")
 fi
-exec "${VLLM_PYTHON}" -m vllm "${args[@]}" "$@" >"${LOG_FILE}" 2>&1
+exec vllm "${args[@]}" "$@" >"${LOG_FILE}" 2>&1

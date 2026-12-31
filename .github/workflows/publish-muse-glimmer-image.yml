@@ -84,7 +84,8 @@ jobs:
             fi
             sleep 1
           done
-          ssh "${ssh_options[@]}" -o StrictHostKeyChecking=yes root@127.0.0.1 true
+          ssh "${ssh_options[@]}" -o StrictHostKeyChecking=yes root@127.0.0.1 \
+            'vllm serve --help >/dev/null'
           # See ADR 0023 for inspecting the candidate from the runner.
           if ! processes="$(docker top "$container" -ww -eo pid,args)"; then
             echo 'Could not inspect processes in the candidate container.' >&2

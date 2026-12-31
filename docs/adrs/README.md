@@ -66,3 +66,5 @@ Add records here as new design decisions are made.
 - [0021 Publish the Muse Glimmer runtime in GitHub Actions](0021-publish-muse-glimmer-runtime.md)
 - [0022 Publish Muse runtime images from main](0022-publish-muse-from-main.md)
 - [0023 Inspect Muse startup processes from the runner](0023-inspect-muse-startup-processes.md)
+- [0024 Start vLLM through its console command](0024-start-vllm-through-console-command.md)
+- [0025 Check the vLLM console command before publishing](0025-check-vllm-console-command.md)

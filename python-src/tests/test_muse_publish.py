@@ -34,7 +34,7 @@ class MusePublishTests(unittest.TestCase):
                 )
                 assert result.returncode == expected
 
-    def test_smoke_step_checks_for_premature_vllm(self) -> None:
+    def test_smoke_step_requires_cli_and_idle_startup(self) -> None:
         workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         smoke = next(
             step['run']
@@ -60,21 +60,30 @@ class MusePublishTests(unittest.TestCase):
             )
             docker.chmod(0o700)
             ssh = root / 'ssh'
-            ssh.write_text('#!/bin/bash\nexit 0\n')
+            ssh.write_text(
+                '#!/bin/bash\n'
+                'if [[ "${!#}" == "vllm serve --help >/dev/null" ]]; then\n'
+                '    exit "$CLI_STATUS"\n'
+                'fi\n'
+                'exit 0\n'
+            )
             ssh.chmod(0o700)
             keygen = root / 'ssh-keygen'
             keygen.write_text('#!/bin/bash\ntouch "${!#}.pub"\n')
             keygen.chmod(0o700)
 
-            for process_args, top_status, expected in (
-                ('sleep infinity', '0', 0),
-                ('/opt/venv/bin/python -m vllm serve model', '0', 1),
-                ('vllm serve model', '0', 1),
-                ('python /opt/venv/bin/vllm serve model', '0', 1),
-                ('', '1', 1),
+            for process_args, top_status, cli_status, expected in (
+                ('sleep infinity', '0', '0', 0),
+                ('sleep infinity', '0', '3', 3),
+                ('/opt/venv/bin/python -m vllm serve model', '0', '0', 1),
+                ('vllm serve model', '0', '0', 1),
+                ('python /opt/venv/bin/vllm serve model', '0', '0', 1),
+                ('', '1', '0', 1),
             ):
                 with self.subTest(
-                    process_args=process_args, status=top_status
+                    process_args=process_args,
+                    top_status=top_status,
+                    cli_status=cli_status,
                 ):
                     result = subprocess.run(
                         ['/bin/bash', '-c', smoke],
@@ -84,6 +93,7 @@ class MusePublishTests(unittest.TestCase):
                             'CANDIDATE': 'image',
                             'TOP_STATUS': top_status,
                             'PROCESS_ARGS': process_args,
+                            'CLI_STATUS': cli_status,
                         },
                         capture_output=True,
                         text=True,
@@ -93,5 +103,5 @@ class MusePublishTests(unittest.TestCase):
                     assert result.returncode == expected, result.stderr
                     if top_status != '0':
                         assert 'Could not inspect' in result.stderr
-                    elif expected:
+                    elif expected == 1:
                         assert 'vLLM started' in result.stderr

@@ -13,6 +13,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub \
     && /usr/local/bin/vllm-python -c "import torch; from vllm.config import SpeculativeConfig; assert torch.version.cuda is not None; assert torch.version.cuda.startswith('13.0'); assert 'revision' in SpeculativeConfig.__annotations__" \
+    && vllm serve --help >/dev/null \
     && test "${VLLM_BUILD_COMMIT}" = 3f8ad8ccdbc72f38c8117770589990472311de29
 
 ENTRYPOINT ["/usr/local/bin/container-start"]

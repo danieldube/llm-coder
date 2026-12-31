@@ -40,10 +40,20 @@ class MuseLauncherTests(unittest.TestCase):
                 'exit "$DRIVER_STATUS"\n'
             )
             nvidia_smi.chmod(0o700)
-            vllm = root / 'vllm-python'
+            vllm_python = root / 'vllm-python'
+            vllm_python.write_text(
+                '#!/bin/bash\n'
+                '[[ "$#" == 1 && "$1" == "-" ]] || {\n'
+                '    echo "Expected only the CUDA probe" >&2\n'
+                '    exit 2\n'
+                '}\n'
+                'cat >/dev/null\n'
+            )
+            vllm_python.chmod(0o700)
+            vllm = root / 'vllm'
             vllm.write_text(
                 '#!/bin/bash\n'
-                'if [[ "$1" == "-" ]]; then exit 0; fi\n'
+                '[[ "$1" == "serve" ]] || exit 2\n'
                 'printf "%s\\0" "$HF_HOME" "$@" >"$VLLM_ARGS"\n'
             )
             vllm.chmod(0o700)
@@ -54,7 +64,7 @@ class MuseLauncherTests(unittest.TestCase):
             vllm_path = '/usr/local/bin/vllm-python'
             assert vllm_path in serve_source
             serve.write_text(
-                serve_source.replace(vllm_path, shlex.quote(str(vllm)))
+                serve_source.replace(vllm_path, shlex.quote(str(vllm_python)))
             )
             serve.chmod(0o700)
             launcher = (DOCKER_DIR / 'start-vllm.muse-glimmer.sh').read_text()
@@ -102,9 +112,10 @@ class MuseLauncherTests(unittest.TestCase):
 
             cache, *args = captured.read_text().removesuffix('\0').split('\0')
             assert cache == '/workspace/huggingface'
-            assert args[:4] == ['-m', 'vllm', 'serve', spec.model_id]
+            assert args[:2] == ['serve', spec.model_id]
             for flag, value in (
                 ('--host', '127.0.0.1'),
+                ('--revision', spec.model_revision),
                 ('--max-model-len', '131072'),
                 ('--reasoning-parser', 'muse_glimmer'),
                 ('--tool-call-parser', 'muse_glimmer'),

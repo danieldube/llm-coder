@@ -122,7 +122,7 @@ jobs:
           ssh -q -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$key_dir/known_hosts" \
             -o ConnectTimeout=1 -i "$key_dir/id_ed25519" \
-            -p "$port" root@127.0.0.1 true
+            -p "$port" root@127.0.0.1 'vllm serve --help >/dev/null'
 
       - name: Promote validated candidate to stable alias
         env:
