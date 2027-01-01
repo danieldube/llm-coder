@@ -2,6 +2,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,51 @@ DOCKER_DIR = Path(__file__).resolve().parents[2] / 'docker'
 
 
 class MuseLauncherTests(unittest.TestCase):
+    def test_validate_cli_loads_the_entry_point_without_calling_it(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = root / 'vllm'
+            launcher.write_text(f'#!{sys.executable}\nraise SystemExit(2)\n')
+            launcher.chmod(0o700)
+            helper = root / 'vllm-python'
+            helper.write_text((DOCKER_DIR / 'vllm-python').read_text())
+            helper.chmod(0o700)
+            validator = (DOCKER_DIR / 'validate-vllm-cli').read_text()
+            validator = validator.replace(
+                '/usr/local/bin/vllm-python', shlex.quote(str(helper))
+            )
+            (root / 'fake_cli.py').write_text(
+                'def main():\n'
+                '    raise RuntimeError("CLI dispatch requires a GPU")\n'
+                'value = 42\n'
+            )
+            metadata = root / 'vllm-0.0.dist-info'
+            metadata.mkdir()
+            (metadata / 'METADATA').write_text('Name: vllm\nVersion: 0.0\n')
+            entry_points = metadata / 'entry_points.txt'
+            for entry_point, expected in (
+                ('main', 0),
+                ('value', 1),
+            ):
+                with self.subTest(entry_point=entry_point):
+                    entry_points.write_text(
+                        f'[console_scripts]\nvllm = fake_cli:{entry_point}\n'
+                    )
+                    result = subprocess.run(
+                        ['/bin/bash', '-c', validator],
+                        env={
+                            'PATH': os.pathsep.join((directory, os.defpath)),
+                            'PYTHONPATH': directory,
+                        },
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    assert result.returncode == expected, result.stderr
+
     def test_driver_gate_and_vllm_arguments(self) -> None:
         for driver, status, expected in (
             ('579.99.99', '0', 1),

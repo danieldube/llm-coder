@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! launcher="$(command -v vllm)" || [[ ! -x "$launcher" ]]; then
+    echo 'The image has no executable vllm console command.' >&2
+    exit 1
+fi
+
+exec /usr/local/bin/vllm-python - <<'PY'
+from importlib.metadata import distribution
+
+registered = distribution('vllm').entry_points
+entry_points = tuple(registered.select(group='console_scripts', name='vllm'))
+if len(entry_points) != 1 or not callable(entry_points[0].load()):
+    raise SystemExit('Expected one callable vllm console entry point.')
+PY

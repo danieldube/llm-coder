@@ -4,8 +4,10 @@ The Qwen profiles reference the published CUDA 12.9 image. Its software and
 SSH startup have passed CI checks, but RunPod GPU inference has not been
 qualified. Do not treat those checks as proof of model compatibility.
 
-Both image builds and publishing workflows check `vllm serve --help` without
-a GPU. RunPod qualification checks model loading and real inference.
+Both image builds and publishing workflows verify that the vLLM console
+script is executable and its registered entry point can load without a GPU.
+RunPod qualification checks the serving arguments, model loading, and
+inference.
 
 ## Required RunPod qualification
 

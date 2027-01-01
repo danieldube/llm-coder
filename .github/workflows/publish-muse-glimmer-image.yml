@@ -8,6 +8,7 @@ on:
       - 'docker/container-start.sh'
       - 'docker/start-vllm.cuda129.sh'
       - 'docker/start-vllm.muse-glimmer.sh'
+      - 'docker/validate-vllm-cli'
       - 'docker/vllm-python'
       - '.dockerignore'
       - '.github/workflows/publish-muse-glimmer-image.yml'
@@ -85,7 +86,7 @@ jobs:
             sleep 1
           done
           ssh "${ssh_options[@]}" -o StrictHostKeyChecking=yes root@127.0.0.1 \
-            'vllm serve --help >/dev/null'
+            /usr/local/bin/validate-vllm-cli
           # See ADR 0023 for inspecting the candidate from the runner.
           if ! processes="$(docker top "$container" -ww -eo pid,args)"; then
             echo 'Could not inspect processes in the candidate container.' >&2

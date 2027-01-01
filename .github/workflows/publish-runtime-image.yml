@@ -9,6 +9,7 @@ on:
       - 'docker/container-start.sh'
       - 'docker/start-vllm.cuda129.sh'
       - 'docker/validate-runtime'
+      - 'docker/validate-vllm-cli'
       - 'docker/vllm-python'
       - '.dockerignore'
       - '.github/workflows/publish-runtime-image.yml'
@@ -122,7 +123,7 @@ jobs:
           ssh -q -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$key_dir/known_hosts" \
             -o ConnectTimeout=1 -i "$key_dir/id_ed25519" \
-            -p "$port" root@127.0.0.1 'vllm serve --help >/dev/null'
+            -p "$port" root@127.0.0.1 /usr/local/bin/validate-vllm-cli
 
       - name: Promote validated candidate to stable alias
         env:

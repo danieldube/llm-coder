@@ -62,7 +62,7 @@ class MusePublishTests(unittest.TestCase):
             ssh = root / 'ssh'
             ssh.write_text(
                 '#!/bin/bash\n'
-                'if [[ "${!#}" == "vllm serve --help >/dev/null" ]]; then\n'
+                'if [[ "${!#}" == /usr/local/bin/validate-vllm-cli ]]; then\n'
                 '    exit "$CLI_STATUS"\n'
                 'fi\n'
                 'exit 0\n'
