@@ -132,13 +132,18 @@ driver 580 or newer.
 
 The [Publish Muse Glimmer runtime image workflow](../.github/workflows/publish-muse-glimmer-image.yml)
 builds the Linux amd64 SSH runtime on relevant pushes to `main` and for manual
-runs targeting `main`. After the SSH startup check passes and the job attests
-the candidate, it promotes the image to the `muse-glimmer-15` tag in
+runs targeting `main`. After the SSH and vLLM CLI checks pass and the job
+attests the candidate, it promotes the image to the `muse-glimmer-15` tag in
 `ghcr.io/<owner>/<repository>-runtime`.
 
 Copy `RUNPOD_IMAGE_REPOSITORY` and `RUNPOD_MUSE_GLIMMER_IMAGE_DIGEST` from
 the successful workflow run's summary into `config.env`. Then select the
 model and follow [Applying changes](#applying-changes).
+
+If upgrading from the initial Muse image
+(`sha256:2ed5ad948591b85d81ca26f67f89548211c72eb14496c5248931a5a8d688323d`),
+use the new image digest. The initial image exits with
+`No module named vllm.__main__` before it opens the vLLM listener.
 
 The launcher uses 131,072 context tokens, two sequences, 90% GPU memory,
 both `muse_glimmer` parsers, and the pinned NVFP4 DFlash2 drafter with 15

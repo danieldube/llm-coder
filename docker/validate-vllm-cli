@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! launcher="$(command -v vllm)" || [[ ! -x "$launcher" ]]; then
+    echo 'The image has no executable vllm console command.' >&2
+    exit 1
+fi
+
+exec /usr/local/bin/vllm-python - "$launcher" <<'PY'
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+marker = 'vLLM console entry point reached'
+
+# See ADR 0026 for intercepting dispatch before GPU-dependent CLI parsing.
+startup_hook = '''\
+import os
+from importlib import import_module
+from importlib.metadata import distribution
+
+
+def probe(*args, **kwargs):
+    print(os.environ['VLLM_CLI_PROBE_MARKER'])
+
+
+try:
+    registered = distribution('vllm').entry_points
+    entry_points = tuple(registered.select(group='console_scripts', name='vllm'))
+    if len(entry_points) != 1 or not callable(entry_points[0].load()):
+        raise ValueError('Expected one callable vllm console entry point.')
+    entry = entry_points[0]
+    owner = import_module(entry.module)
+    *parents, name = entry.attr.split('.')
+    for parent in parents:
+        owner = getattr(owner, parent)
+    setattr(owner, name, probe)
+except Exception as error:
+    raise SystemExit(f'Could not install the vllm dispatch probe: {error}') from error
+'''
+
+with TemporaryDirectory(prefix='vllm-cli-probe-') as directory:
+    (Path(directory) / 'sitecustomize.py').write_text(startup_hook)
+    env = os.environ.copy()
+    env['PYTHONPATH'] = os.pathsep.join(
+        filter(None, (directory, env.get('PYTHONPATH')))
+    )
+    env['CUDA_VISIBLE_DEVICES'] = ''
+    env['VLLM_CLI_PROBE_MARKER'] = marker
+    try:
+        result = subprocess.run(
+            [sys.argv[1], 'serve', '--help'],
+            env=env,
+            stdout=subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise SystemExit(f'Could not run the vllm dispatch probe: {error}') from error
+    if result.returncode or marker not in result.stdout.splitlines():
+        raise SystemExit('The vllm launcher did not dispatch successfully.')
+PY
