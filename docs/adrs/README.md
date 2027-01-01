@@ -68,3 +68,4 @@ Add records here as new design decisions are made.
 - [0023 Inspect Muse startup processes from the runner](0023-inspect-muse-startup-processes.md)
 - [0024 Start vLLM through its console command](0024-start-vllm-through-console-command.md)
 - [0025 Check the vLLM console command before publishing](0025-check-vllm-console-command.md)
+- [0026 Verify dispatch through the installed vLLM launcher](0026-verify-vllm-launcher-dispatch.md)

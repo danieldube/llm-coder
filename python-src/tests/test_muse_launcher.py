@@ -13,14 +13,10 @@ DOCKER_DIR = Path(__file__).resolve().parents[2] / 'docker'
 
 
 class MuseLauncherTests(unittest.TestCase):
-    def test_validate_cli_loads_the_entry_point_without_calling_it(
-        self,
-    ) -> None:
+    def test_validate_cli_requires_launcher_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             launcher = root / 'vllm'
-            launcher.write_text(f'#!{sys.executable}\nraise SystemExit(2)\n')
-            launcher.chmod(0o700)
             helper = root / 'vllm-python'
             helper.write_text((DOCKER_DIR / 'vllm-python').read_text())
             helper.chmod(0o700)
@@ -37,11 +33,17 @@ class MuseLauncherTests(unittest.TestCase):
             metadata.mkdir()
             (metadata / 'METADATA').write_text('Name: vllm\nVersion: 0.0\n')
             entry_points = metadata / 'entry_points.txt'
-            for entry_point, expected in (
-                ('main', 0),
-                ('value', 1),
+            dispatch = 'from fake_cli import main\nraise SystemExit(main())\n'
+            for entry_point, source, expected in (
+                ('main', dispatch, 0),
+                ('main', 'raise SystemExit(2)\n', 1),
+                ('main', 'raise SystemExit(0)\n', 1),
+                ('main', 'from fake_cli import main\nmain()\nexit(2)\n', 1),
+                ('value', dispatch, 1),
             ):
-                with self.subTest(entry_point=entry_point):
+                with self.subTest(entry_point=entry_point, source=source):
+                    launcher.write_text(f'#!{sys.executable}\n{source}')
+                    launcher.chmod(0o700)
                     entry_points.write_text(
                         f'[console_scripts]\nvllm = fake_cli:{entry_point}\n'
                     )
